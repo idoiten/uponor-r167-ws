@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.4] - 2026-11-05
+
+### Fixed
+- Home Assistant 2026.11 logged deprecation warnings for the thermostats
+  (`_attr_temperature_unit`, `current_temperature`, `target_temperature`;
+  they stop working in 2027.11). The thermostats now use the new
+  `native_*` names on 2026.11 and newer, and the old names on earlier
+  versions. Home Assistant integration only; uhomed is unchanged.
+
 ## [0.11.3] - 2026-10-09
 
 ### Added

@@ -20,6 +20,11 @@ from .client import UponorWsError
 from .const import DOMAIN
 from .entity import UponorWsRoomEntity, setup_room_platform
 
+# Home Assistant 2026.11 renamed the climate temperature properties to
+# native_* (the old names stop working in 2027.11). Older versions only
+# know the old names.
+_NATIVE = hasattr(ClimateEntity, "native_current_temperature")
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
     data = hass.data[DOMAIN][entry.entry_id]
@@ -35,7 +40,10 @@ class UponorWsClimate(UponorWsRoomEntity, ClimateEntity):
     """A room's thermostat."""
 
     _attr_name = None  # primary entity: use the room (device) name
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if _NATIVE:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_hvac_modes = [HVACMode.HEAT]
     _attr_hvac_mode = HVACMode.HEAT
@@ -47,7 +55,7 @@ class UponorWsClimate(UponorWsRoomEntity, ClimateEntity):
         self._attr_unique_id = f"{DOMAIN}_{room_id}"
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.room["temperature"] if self.room else None
 
     def _eco_offset(self) -> float:
@@ -62,9 +70,13 @@ class UponorWsClimate(UponorWsRoomEntity, ClimateEntity):
         return (self.room or {}).get("eco_offset") or 0.0
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         sp = (self.room or {}).get("setpoint")
         return None if sp is None else round(sp - self._eco_offset(), 1)
+
+    if not _NATIVE:
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def min_temp(self) -> float:
