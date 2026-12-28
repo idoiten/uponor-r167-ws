@@ -84,7 +84,8 @@ Connect to `ws://<r167>:8765/ws`. The server sends JSON messages
 |---|---|
 | `snapshot` | `{status, system, device, rooms[]}` – sent on connect and on request |
 | `room` | one room, sent when any of its values change |
-| `system` | `{outdoor_temperature, average_temperature, eco_mode}` – `eco_mode` is Home/Away on the I-167 |
+| `system` | `{outdoor_temperature, average_temperature, eco_mode, clock_settable}` – `eco_mode` is Home/Away on the I-167 |
+| `clock` | `{time}` – local time on the I-167, about every 8 s |
 | `status` | `{version, radio_ok, last_frame, frames, records, rejected_data_frames}` – when the radio comes or goes |
 | `stats` | same as `status`, every 10 s while frames arrive (for the web page's counters) |
 | `device` | `{temperature}` – the R-167's processor temperature in °C, when it changes (read every minute) |
@@ -123,8 +124,9 @@ Register bits, from the register map in Uponor's own gateway software
 
 The I-167 broadcasts its own system registers in an `FF 17` frame (43
 bytes, about every 8 s). Bytes 15-16 hold its first register; bit `0800` is
-ECO mode (Away) ✓, in line with `forced_eco_mode` in `TS_REGMAP`. Bytes 31-35
-are a running clock.
+ECO mode (Away) ✓, in line with `forced_eco_mode` in `TS_REGMAP`. Bytes 19-20
+are its software version. Bytes 31-36 are its clock: `(year-2000)<<7 | month<<3 |
+weekday` (Monday = 0), `day<<11 | hour<<6 | minute` and seconds.
 
 Not used by Uponor's software: 3D `0001` and `0200` (`0200` follows an
 active alarm), 3E `8000` (appears after a thermostat restart), 3F `0800`
@@ -141,6 +143,11 @@ asks with `1F 85 00 00 00 00 0E`, and the R-167 answers with those eleven
 bytes, the I-167's last FF 17 bytes 15-42 with bit `0800` set or cleared,
 and four zero bytes. The next FF 17 frame confirms the change.
 
+The clock is sent back in the same answer, but Uponor's I-167 firmware does
+not use it. Setting it takes a modified I-167 firmware (version ending in
+`.29`, not part of this repository), which sets the clock when the high byte
+of the seconds register is `A5`. uhomed never sends that to any other version.
+
 Client commands:
 
 - `{"type": "get_snapshot"}`
@@ -149,6 +156,8 @@ Client commands:
   controller confirms the new value, or `success: false` and an `error`.
 - `{"type": "set_eco_mode", "id": 2, "value": true}` – ECO mode on (Away)
   or off (Home); answered the same way when the I-167 reports the change.
+- `{"type": "set_clock", "id": 3, "value": "2026-12-28T10:30:00"}` – set the
+  I-167's clock to this local time; needs `clock_settable`.
 
 ## Building uhomed
 

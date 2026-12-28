@@ -898,3 +898,122 @@ func TestRadioIdle(t *testing.T) {
 		t.Fatalf("a hanging handler was not noticed: %v", d)
 	}
 }
+
+func tsFrame(version byte, t time.Time) []byte {
+	p := mustHex("14 ff 3c 1a ff 17 00 00 00 00 00 00 00 0e 1c 80 00 00 00 31 21 02 72 00 01 00 00 00 00 00 00 0d 53 43 aa 00 2d 00 00 00 24 00 24")
+	p[20] = version
+	putClock(p[15:], t)
+	p[35] = 0 // as broadcast: without the mark
+	return p
+}
+
+func TestPanelClock(t *testing.T) {
+	// Captured 2026-10-08 14:41:49; the I-167 was 56 s ahead.
+	p := mustHex("14 ff 3c 1a ff 17 00 00 00 00 00 00 00 0e 1c 80 00 00 00 31 21 02 72 00 01 00 00 00 00 00 00 0d 53 43 aa 00 2d 00 00 00 24 00 24")
+	got, ok := panelClock(p[15:43])
+	if !ok || got.Format(clockLayout) != "2026-10-08T14:42:45" {
+		t.Fatalf("clock = %v %v", got, ok)
+	}
+	if enc := tsFrame(0x21, got); !bytes.Equal(enc, p) {
+		t.Fatalf("round trip\n got % x\nwant % x", enc, p)
+	}
+	p[31], p[32] = 0, 0
+	if _, ok := panelClock(p[15:43]); ok {
+		t.Fatal("month 0 accepted")
+	}
+}
+
+func TestSetClock(t *testing.T) {
+	fr := &fakeRadio{}
+	var pubs []string
+	c := NewController(fr, t.Logf, func(typ string, d any) { pubs = append(pubs, string(encode(typ, d))) }, time.Hour)
+	c.nextSystem = time.Now().Add(time.Hour)
+	name := mustHex("14 FF 3C 1A 1F 80 1D 00 00 00 00 11 00 00 00 00 4B 6C E4 64 76 E5 72 64 00 03 14 03 02 00 00 41 28 12 CE 00")
+	query := mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E")
+	var res []error
+	done := func(err error) { res = append(res, err) }
+	old := time.Date(2026, 12, 28, 10, 20, 0, 0, time.UTC)
+	want := time.Date(2026, 12, 28, 10, 30, 15, 0, time.UTC)
+
+	// Uponor's firmware: refused, nothing flagged or sent.
+	c.Handle(tsFrame(0x21, old))
+	c.SetClock("2026-12-28T10:30:15", done)
+	c.Handle(name)
+	if len(res) != 1 || res[0] == nil || c.clockWrite != nil || fr.sent[len(fr.sent)-1][11] != 0 {
+		t.Fatalf("accepted on Uponor's firmware: %v", res)
+	}
+	if !strings.Contains(strings.Join(pubs, ""), `"time":"2026-12-28T10:20:00"`) {
+		t.Fatalf("clock not published: %v", pubs)
+	}
+	res = nil
+
+	c.Handle(tsFrame(clockFirmware, old))
+	if !c.system.ClockSettable {
+		t.Fatal("not settable")
+	}
+	for _, bad := range []string{"", "2025-01-01T00:00:00", "2026-13-01T00:00:00"} {
+		c.SetClock(bad, done)
+	}
+	if len(res) != 3 || res[0] == nil || res[1] == nil || res[2] == nil {
+		t.Fatalf("bad times accepted: %v", res)
+	}
+	res = nil
+
+	c.SetClock("2026-12-28T10:30:15", done)
+	c.Handle(name)
+	if ack := fr.sent[len(fr.sent)-1]; ack[11] != 0x80 || ack[12] != 0 {
+		t.Fatalf("ack = % X", ack)
+	}
+	c.Handle(query)
+	got := fr.sent[len(fr.sent)-1]
+	exp := tsFrame(clockFirmware, want)[15:43]
+	exp[20] = clockMark
+	if len(got) != 43 || !bytes.Equal(got[11:39], exp) {
+		t.Fatalf("reply\n got % x\nwant % x", got[11:39], exp)
+	}
+	// An echo right after sending does not confirm; a running clock later does.
+	c.Handle(tsFrame(clockFirmware, want))
+	if len(res) != 0 {
+		t.Fatal("confirmed by an echo")
+	}
+	c.clockWrite.sentAt = c.clockWrite.sentAt.Add(-16 * time.Second)
+	c.clockWrite.created = c.clockWrite.created.Add(-16 * time.Second)
+	c.Handle(tsFrame(clockFirmware, want)) // standing still
+	if len(res) != 0 {
+		t.Fatal("confirmed by a clock that stands still")
+	}
+	c.Handle(tsFrame(clockFirmware, want.Add(17*time.Second)))
+	if len(res) != 1 || res[0] != nil || c.clockWrite != nil {
+		t.Fatalf("not confirmed: %v", res)
+	}
+	res = nil
+
+	// The I-167 goes back to Uponor's firmware while a change is waiting.
+	c.SetClock("2026-12-28T10:30:15", done)
+	c.Handle(tsFrame(0x21, old))
+	n := len(fr.sent)
+	c.Handle(query)
+	if len(fr.sent) != n || len(res) != 1 || res[0] == nil {
+		t.Fatalf("mark sent to Uponor's firmware: %v", res)
+	}
+	res = nil
+
+	c.Handle(tsFrame(clockFirmware, old))
+	c.SetClock("2026-12-28T10:30:15", done)
+	c.clockWrite.created = time.Now().Add(-3 * time.Minute)
+	c.clockTick(time.Now())
+	if len(res) != 1 || res[0] == nil || c.clockWrite != nil {
+		t.Fatalf("no timeout: %v", res)
+	}
+}
+
+func TestEcoWriteCarriesNoClockMark(t *testing.T) {
+	fr := &fakeRadio{}
+	c := NewController(fr, t.Logf, func(string, any) {}, time.Hour)
+	c.Handle(tsFrame(clockFirmware, time.Date(2026, 12, 28, 10, 20, 0, 0, time.UTC)))
+	c.SetEcoMode(true, func(error) {})
+	c.Handle(mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E"))
+	if got := fr.sent[len(fr.sent)-1]; got[31] != 0 || got[11]&0x08 == 0 {
+		t.Fatalf("reply % X", got)
+	}
+}

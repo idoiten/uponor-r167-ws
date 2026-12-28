@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.0] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Added
+- *Clock deviation* sensor on the Uponor R-167 device: how many seconds the
+  I-167's clock is ahead (+) or behind (-). Works with any I-167 firmware.
+- *Sync clock* button, which sets the I-167's date and time from Home
+  Assistant and waits until the I-167 shows it. Uponor's own firmware ignores
+  the clock, so the button is only available with a modified I-167 firmware
+  (version ending in .29). Nothing is sent automatically, and the button
+  refuses within 3 hours of a change to or from summer time.
+
 ## [0.12.1] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

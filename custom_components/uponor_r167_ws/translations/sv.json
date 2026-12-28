@@ -30,6 +30,9 @@
       },
       "device_temperature": {
         "name": "Enhetstemperatur"
+      },
+      "clock_deviation": {
+        "name": "Klockavvikelse"
       }
     },
     "binary_sensor": {
@@ -52,6 +55,11 @@
     "switch": {
       "eco_mode": {
         "name": "ECO-läge"
+      }
+    },
+    "button": {
+      "sync_clock": {
+        "name": "Synka klocka"
       }
     }
   }

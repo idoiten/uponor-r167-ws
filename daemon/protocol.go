@@ -126,6 +126,8 @@ type System struct {
 	// thermostat switch allows it): bit 11 (0x0800) of the I-167's first
 	// system register, broadcast in its FF 17 frame about every 8 s.
 	EcoMode *bool `json:"eco_mode"`
+	// ClockSettable: the I-167 runs the modified firmware (see clock.go).
+	ClockSettable bool `json:"clock_settable"`
 }
 
 type Status struct {
@@ -180,6 +182,8 @@ type Controller struct {
 	tsRegs []byte
 	// pending ECO mode (Home/Away) change
 	ecoWrite *pendingEco
+	// pending change of the I-167's clock
+	clockWrite *pendingClock
 	// watch logging of undecoded frames
 	watched     map[string]string
 	watchWindow time.Time
@@ -257,7 +261,7 @@ func (c *Controller) Handle(p []byte) {
 		// I-167 system registers. Bytes 31-35 are a running clock, left
 		// out of the watch log.
 		c.watch("I-167 system frame", append(append([]byte{}, p[6:31]...), p[36:]...), now)
-		c.onTouchScreen(p)
+		c.onTouchScreen(p, now)
 	case p[4] == 0x01 && p[5] == 0x17 && len(p) == 37 && p[6] == 0x1E:
 		c.watch("system frame", p[6:], now)
 		c.updateSystem(ptr(tempC(p, 17)), ptr(tempC(p, 21)))
@@ -542,15 +546,24 @@ func outsideLimits(r *Room, sp float64, min, max *float64) bool {
 // FF 17 frame): forced ECO, "Away" on the I-167. Confirmed 2026-10-08.
 const tsEcoModeBit = 0x0800
 
-func (c *Controller) onTouchScreen(p []byte) {
+func (c *Controller) onTouchScreen(p []byte, now time.Time) {
 	reg0 := u16(p, 15)
 	c.tsRegs = append(c.tsRegs[:0], p[15:43]...)
 	c.confirmEco(reg0&tsEcoModeBit != 0)
+	c.onClock(now)
+	changed := false
+	if s := clockSettable(c.tsRegs); s != c.system.ClockSettable {
+		c.system.ClockSettable, changed = s, true
+		c.log("clock can be set on this I-167 (firmware %02X.%02X): %v", c.tsRegs[4], c.tsRegs[5], s)
+	}
 	known := c.system.EcoMode != nil
 	if setFlag(&c.system.EcoMode, reg0&tsEcoModeBit != 0) {
 		if known {
 			c.log("ECO mode (Home/Away on the I-167): %v", *c.system.EcoMode)
 		}
+		changed = true
+	}
+	if changed {
 		c.pub("system", c.system)
 	}
 }
@@ -598,6 +611,7 @@ func (c *Controller) Watch() {
 		last = ok
 		c.expireWrites(now)
 		c.ecoTick(now)
+		c.clockTick(now)
 		if c.frames != lastFrames {
 			c.pub("stats", c.statusLocked(now))
 			lastFrames = c.frames

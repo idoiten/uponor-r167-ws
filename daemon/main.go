@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.12.1"
+const version = "0.13.0"
 
 //go:embed index.html favicon.png
 var webFiles embed.FS
@@ -209,6 +209,13 @@ func main() {
 					return
 				}
 				ctrl.SetEcoMode(on, reply)
+			case "set_clock":
+				var t string
+				if json.Unmarshal(cmd.Value, &t) != nil {
+					reply(fmt.Errorf("set_clock needs a local time as YYYY-MM-DDTHH:MM:SS"))
+					return
+				}
+				ctrl.SetClock(t, reply)
 			default:
 				c.out <- encode("error", map[string]any{"id": cmd.ID, "message": "unsupported command: " + cmd.Type})
 			}

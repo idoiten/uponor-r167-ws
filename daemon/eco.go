@@ -113,26 +113,42 @@ func (c *Controller) ecoTick(now time.Time) {
 
 // onSystemWriteQuery answers the I-167's request for a system change.
 func (c *Controller) onSystemWriteQuery(p []byte, now time.Time) {
-	e := c.ecoWrite
-	if e == nil || len(c.tsRegs) != 28 || p[8] != 0x00 || p[10] != 0x0E {
+	e, w := c.ecoWrite, c.clockWrite
+	if w != nil && !clockSettable(c.tsRegs) {
+		c.finishClock(errors.New("the I-167's firmware cannot set the clock from the R-167"))
+		w = nil
+	}
+	if e == nil && w == nil || len(c.tsRegs) != 28 || p[8] != 0x00 || p[10] != 0x0E {
 		c.log("system write query without a pending change, ignored: % X", p)
 		return
 	}
 	regs := append([]byte{}, c.tsRegs...)
-	if e.want {
-		regs[0] |= tsEcoModeBit >> 8
-	} else {
-		regs[0] &^= tsEcoModeBit >> 8
+	if e != nil {
+		if e.want {
+			regs[0] |= tsEcoModeBit >> 8
+		} else {
+			regs[0] &^= tsEcoModeBit >> 8
+		}
+	}
+	if w != nil {
+		putClock(regs, w.want(now))
 	}
 	frame := append([]byte{0x14, 0xFF, 0x3C, 0x1A, 0x1F, 0x85, 0x00, 0x00, 0x00, 0x00, 0x0E}, regs...)
 	frame = append(frame, 0, 0, 0, 0)
 	if err := c.radio.Send(frame); err != nil {
-		c.log("TX ECO mode failed: %v", err)
+		c.log("TX system registers failed: %v", err)
 		return
 	}
-	e.sentAt = now
-	e.attempts++
-	c.log("sent ECO mode %v, attempt %d", e.want, e.attempts)
+	if e != nil {
+		e.sentAt = now
+		e.attempts++
+		c.log("sent ECO mode %v, attempt %d", e.want, e.attempts)
+	}
+	if w != nil {
+		w.sentAt = now
+		w.attempts++
+		c.log("sent clock %s, attempt %d", w.want(now).Format(clockLayout), w.attempts)
+	}
 }
 
 // confirmEco completes a pending ECO mode change when the I-167 reports it.

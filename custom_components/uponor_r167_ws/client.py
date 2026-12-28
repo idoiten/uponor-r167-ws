@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import datetime
 import json
 import logging
 from typing import Any
 
 import aiohttp
+
+from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +22,9 @@ COMMAND_TIMEOUT = 150  # seconds
 # uhomed reports the radio as lost after a minute without frames. This much
 # later the last values are considered out of date (about 5 minutes in all).
 RADIO_SILENT_AFTER = 240  # seconds
+# The I-167 sends its clock in whole seconds with varying delay; smaller
+# differences than this are noise and not worth a new state.
+CLOCK_STEP = 2  # seconds
 
 
 class UponorWsError(Exception):
@@ -35,6 +41,8 @@ class UponorWsClient:
         self.system: dict[str, Any] = {}
         self.status: dict[str, Any] = {}
         self.device: dict[str, Any] = {}
+        # seconds the I-167's clock is ahead of (+) or behind (-) Home Assistant
+        self.clock_deviation: int | None = None
         self.connected = False
         # the radio has been quiet so long that the values are out of date
         self.radio_silent = False
@@ -167,6 +175,8 @@ class UponorWsClient:
         elif kind == "system":
             self.system = data
             self._notify("system", data)
+        elif kind == "clock":
+            self._handle_clock(data)
         elif kind == "device":
             self.device = data or {}
             self._notify("device", data)
@@ -184,6 +194,14 @@ class UponorWsClient:
         elif kind == "error":
             _LOGGER.warning("Uponor R-167 WS: device reported: %s", data)
 
+    def _handle_clock(self, data: dict[str, Any]) -> None:
+        """Compare the I-167's clock (sent about every 8 s) with local time."""
+        local = dt_util.now().replace(tzinfo=None)
+        deviation = round((datetime.fromisoformat(data["time"]) - local).total_seconds())
+        if self.clock_deviation is None or abs(deviation - self.clock_deviation) >= CLOCK_STEP:
+            self.clock_deviation = deviation
+            self._notify("clock", deviation)
+
     async def set_setpoint(self, room_id: str, value: float, timeout: float = COMMAND_TIMEOUT) -> None:
         """Change a room's setpoint and wait until the controller confirms it."""
         await self._command({"type": "set_setpoint", "room": room_id, "value": value}, timeout)
@@ -191,6 +209,11 @@ class UponorWsClient:
     async def set_eco_mode(self, on: bool, timeout: float = COMMAND_TIMEOUT) -> None:
         """Switch ECO mode (Away on the I-167) and wait until it is confirmed."""
         await self._command({"type": "set_eco_mode", "value": on}, timeout)
+
+    async def set_clock(self, timeout: float = COMMAND_TIMEOUT) -> None:
+        """Set the I-167's clock to local time and wait until it is confirmed."""
+        value = dt_util.now().strftime("%Y-%m-%dT%H:%M:%S")
+        await self._command({"type": "set_clock", "value": value}, timeout)
 
     async def _command(self, payload: dict[str, Any], timeout: float) -> None:
         if self._ws is None or self._ws.closed:
