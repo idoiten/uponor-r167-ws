@@ -102,6 +102,10 @@ type Room struct {
 	// ComfortSetting ("Komfortinställning") keeps some heat in the floor
 	// while the room itself needs none: 5-12 %, 0 when inactive.
 	ComfortSetting *int `json:"comfort_setting"`
+	// RemoteControl ("Fjärrstyra termostat", "Thermostat override?" on the
+	// I-167, register 35 bit 0x0800): the setpoint may be changed from the
+	// I-167 and the R-167. Without it the I-167 does not pass changes on.
+	RemoteControl *bool `json:"remote_control"`
 	// Raw controller registers, hex: 3D status (heating demand, limits,
 	// ECO), 3E alarms (technical, tamper, RF, battery, RH sensor),
 	// 3F thermostat type / regulation mode, plus 35, the room settings

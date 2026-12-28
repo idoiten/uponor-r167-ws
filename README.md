@@ -13,7 +13,7 @@ Changes are pushed to Home Assistant over a WebSocket – no polling.
 X-165 ⇄ I-167 ⇄ (868 MHz) ⇄ R-167 running uhomed ── WebSocket :8765 ── Home Assistant
 ```
 
-> **Status: 0.16.0.** Temperatures, setpoints, limits, heating demand,
+> **Status: 0.17.0.** Temperatures, setpoints, limits, heating demand,
 > settings and alarms are read; setpoints, bypass, comfort setting, ECO mode
 > (Home/Away), autobalance and supply diagnostic can be changed. While uhomed runs, the
 > original Uponor web UI and app are not available – switch back to the
@@ -91,7 +91,7 @@ Connect to `ws://<r167>:8765/ws`. The server sends JSON messages
 | `device` | `{temperature}` – the R-167's processor temperature in °C, when it changes (read every minute) |
 
 A room: `{"id": "4a", "channel": 18, "name": "K-E-V", "temperature": 22.2,
-"setpoint": 25.0, "min": 15.0, "max": 25.0, "bitmask": "0406", "heating": true, "bypass": false, "comfort_setting": 0,
+"setpoint": 25.0, "min": 15.0, "max": 25.0, "bitmask": "0406", "heating": true, "bypass": false, "comfort_setting": 0, "remote_control": true,
 "eco_offset": 2.0, "radio_alarm": false, "battery_alarm": false, "technical_alarm": false,
 "registers": {"3d": "0041", "3e": "0000", "3f": "0400"}, "last_update": "..."}`.
 `id` is the room's controller address and is stable. `radio_alarm` is true
@@ -105,7 +105,7 @@ Register bits, from the register map in Uponor's own gateway software
 |---|---|---|
 | 35 | `0001` | bypass ✓ |
 | 36 | `FF00` | comfort setting in %, 4 and below: inactive (found in the I-167's firmware) |
-| 35 | `0800` | remote control of the thermostat allowed |
+| 35 | `0800` | remote control of the thermostat allowed ("Thermostat override?" on the I-167); without it uhomed refuses setpoints |
 | 35 | `8000` | cooling allowed ✓ |
 | 35 | `0008` | ECO commanded for the room (set by the I-167 on Away) ✓ |
 | 3C | (word) | ECO offset in 0.1 °F ("ECO justering"; `0024` = 2.0 °C) ✓ |

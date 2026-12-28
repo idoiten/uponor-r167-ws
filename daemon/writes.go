@@ -75,6 +75,10 @@ func (c *Controller) SetSetpoint(id string, value float64, done func(error)) {
 		done(errors.New("room settings not received yet, try again shortly"))
 		return
 	}
+	if r.block[0]&0x08 == 0 {
+		done(fmt.Errorf("remote control of %s is off on the I-167 (Thermostat override / Fjärrstyra termostat)", r.Name))
+		return
+	}
 	value = math.Round(value*2) / 2
 	if r.Min != nil && value < *r.Min || r.Max != nil && value > *r.Max {
 		done(fmt.Errorf("%.1f °C is outside the room's limits", value))

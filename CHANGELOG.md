@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Added
+- *Remote control* sensor per room: whether the setpoint may be changed from
+  the I-167 and Home Assistant ("Thermostat override?" on the I-167).
+
+### Changed
+- A setpoint change in a room where remote control is off now gives an error
+  that says so at once, instead of failing after 2 minutes.
+
 ## [0.16.0] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

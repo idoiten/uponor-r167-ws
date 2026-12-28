@@ -793,7 +793,7 @@ func TestSilentRoomDoesNotBlockOthers(t *testing.T) {
 func TestSetpointTimesOutWhenRadioIsSilent(t *testing.T) {
 	c := NewController(&fakeRadio{}, func(string, ...any) {}, func(string, any) {}, time.Hour)
 	off := uint16(0)
-	c.rooms[0x4A] = &Room{ID: "4a", addr: 0x4A, Channel: 0x12, Name: "K-E-V", block: make([]byte, 12), ecoOffset: &off}
+	c.rooms[0x4A] = &Room{ID: "4a", addr: 0x4A, Channel: 0x12, Name: "K-E-V", block: append([]byte{0x08}, make([]byte, 11)...), ecoOffset: &off}
 	var got error
 	c.SetSetpoint("4a", 22, func(err error) { got = err })
 	c.expireWrites(time.Now().Add(writeTimeout - time.Second))
@@ -1317,5 +1317,32 @@ func TestBypassLimit(t *testing.T) {
 	c.recordTries[0x12] = maxFirstTries
 	if err, called := try("35", 1); called {
 		t.Fatalf("a name without a thermostat blocks: %v", err)
+	}
+}
+
+func TestRemoteControl(t *testing.T) {
+	fr := &fakeRadio{records: loadRecords(t)}
+	c := NewController(fr, t.Logf, func(string, any) {}, time.Hour)
+	c.names[0x12] = "K-E-V"
+	c.Handle(fr.records[0x4A])
+	r := c.rooms[0x4A]
+	if r.RemoteControl == nil || !*r.RemoteControl {
+		t.Fatalf("remote control = %v, want on (register 35 is 8800)", r.RemoteControl)
+	}
+	head := func(r35hi string) []byte {
+		return mustHex("14 FF 3C 1A 01 17 00 52 00 0B 00 4A 00 08 10 " + r35hi + " 00 00 64 02 4E 03 02 02 A8 03 14 03 02 00 00")
+	}
+	var got error
+	c.Handle(head("80"))
+	c.SetSetpoint("4a", 24.5, func(e error) { got = e })
+	if *r.RemoteControl || got == nil || !strings.Contains(got.Error(), "K-E-V") || len(c.writes) != 0 {
+		t.Fatalf("remote %v err %v", *r.RemoteControl, got)
+	}
+	// Other settings are not affected.
+	c.SetRoomSetting("4a", roomComfort, 5, func(e error) { t.Fatalf("comfort setting: %v", e) })
+	c.Handle(head("88"))
+	c.SetSetpoint("4a", 24.5, func(e error) { t.Fatalf("setpoint: %v", e) })
+	if !*r.RemoteControl || len(c.writes) != 1 {
+		t.Fatal("setpoint refused with remote control on")
 	}
 }

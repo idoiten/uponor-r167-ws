@@ -218,6 +218,13 @@ func (c *Controller) setBlock(r *Room, b []byte) (changed bool) {
 		r.ComfortSetting = &p
 		changed = true
 	}
+	known := r.RemoteControl != nil
+	if setFlag(&r.RemoteControl, r.block[0]&0x08 != 0) {
+		if known {
+			c.log("remote control of %s: %v", r.Name, *r.RemoteControl)
+		}
+		changed = true
+	}
 	return changed
 }
 

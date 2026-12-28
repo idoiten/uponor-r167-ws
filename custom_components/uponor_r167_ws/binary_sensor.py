@@ -1,4 +1,4 @@
-"""Binary sensors: radio connectivity and per-room alarms."""
+"""Binary sensors: radio connectivity, and per-room remote control and alarms."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         entry,
         async_add_entities,
         lambda room_id: [
+            UponorWsRemoteControlSensor(entry, client, room_id, data["gateway_device_id"]),
             UponorWsRadioAlarmSensor(entry, client, room_id, data["gateway_device_id"]),
             UponorWsAlarmSensor(entry, client, room_id, data["gateway_device_id"], "battery_alarm"),
             UponorWsAlarmSensor(entry, client, room_id, data["gateway_device_id"], "technical_alarm"),
@@ -60,6 +61,27 @@ class UponorWsRadioSensor(UponorWsEntity, BinarySensorEntity):
             "records": s.get("records"),
             "rejected_data_frames": s.get("rejected_data_frames"),
         }
+
+
+class UponorWsRemoteControlSensor(UponorWsRoomEntity, BinarySensorEntity):
+    """On when the setpoint may be changed from the I-167 and Home Assistant.
+
+    "Thermostat override?" on the I-167. When off, uhomed refuses setpoint
+    changes for the room.
+    """
+
+    _attr_translation_key = "remote_control"
+    _attr_icon = "mdi:remote"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _unavailable_on_radio_alarm = False  # a setting, not a measurement
+
+    def __init__(self, entry, client, room_id, gateway_device_id) -> None:
+        super().__init__(entry, client, room_id, gateway_device_id)
+        self._attr_unique_id = f"{DOMAIN}_{room_id}_remote_control"
+
+    @property
+    def is_on(self) -> bool | None:
+        return (self.room or {}).get("remote_control")
 
 
 class UponorWsRadioAlarmSensor(UponorWsRoomEntity, BinarySensorEntity):

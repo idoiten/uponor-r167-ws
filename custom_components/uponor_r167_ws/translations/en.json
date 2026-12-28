@@ -47,6 +47,9 @@
       },
       "technical_alarm": {
         "name": "Technical alarm"
+      },
+      "remote_control": {
+        "name": "Remote control"
       }
     },
     "switch": {
