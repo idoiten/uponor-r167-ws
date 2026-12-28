@@ -1045,3 +1045,121 @@ func TestSystemSettings(t *testing.T) {
 		t.Fatalf("message = %s", pubs[3])
 	}
 }
+
+func TestSystemSettingWrite(t *testing.T) {
+	fr := &fakeRadio{}
+	c := NewController(fr, t.Logf, func(string, any) {}, time.Hour)
+	c.nextSystem = time.Now().Add(time.Hour)
+	name := mustHex("14 FF 3C 1A 1F 80 1D 00 00 00 00 11 00 00 00 00 4B 6C E4 64 76 E5 72 64 00 03 14 03 02 00 00 41 28 12 CE 00")
+	query := mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E")
+	at := time.Date(2026, 12, 28, 10, 20, 0, 0, time.UTC)
+	ts := func(hi, lo byte) []byte {
+		p := tsFrame(0x21, at)
+		p[15], p[16] = hi, lo
+		return p
+	}
+	var res []error
+	done := func(err error) { res = append(res, err) }
+	last := func() []byte { return fr.sent[len(fr.sent)-1] }
+
+	c.SetSystemSetting(settingAutobalance, true, done)
+	if len(res) != 1 || res[0] == nil {
+		t.Fatal("must refuse before the I-167 has been heard")
+	}
+	res = nil
+
+	// ECO and supply diagnostic on: only autobalance may change.
+	c.Handle(ts(0x88, 0x04))
+	c.SetSystemSetting(settingSupplyDiagnostic, true, done)
+	if len(res) != 1 || res[0] != nil {
+		t.Fatalf("already on: %v", res)
+	}
+	res = nil
+	c.SetSystemSetting(settingAutobalance, true, done)
+	c.Handle(name)
+	if a := last(); a[11] != 0x80 || a[12] != 0 {
+		t.Fatalf("ack % X", a)
+	}
+	c.Handle(query)
+	want := append(append(mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E"), ts(0x88, 0x0C)[15:43]...), 0, 0, 0, 0)
+	if !bytes.Equal(last(), want) {
+		t.Fatalf("reply\n got % x\nwant % x", last(), want)
+	}
+	c.Handle(name)
+	if last()[11] != 0 {
+		t.Fatal("flagged again while waiting for the confirmation")
+	}
+	c.Handle(ts(0x88, 0x04)) // not changed yet
+	if len(res) != 0 {
+		t.Fatal("confirmed too early")
+	}
+	c.Handle(ts(0x88, 0x0C))
+	if len(res) != 1 || res[0] != nil || len(c.settingWrites) != 0 || !*c.system.Autobalance {
+		t.Fatalf("not confirmed: %v", res)
+	}
+	res = nil
+
+	// Two settings and ECO mode at once go in one answer.
+	c.SetSystemSetting(settingAutobalance, false, done)
+	c.SetSystemSetting(settingSupplyDiagnostic, false, done)
+	c.SetEcoMode(false, done)
+	c.Handle(query)
+	if g := last(); g[11] != 0x80 || g[12] != 0x00 || g[31] != 0 {
+		t.Fatalf("combined % X", g)
+	}
+	c.Handle(ts(0x80, 0x00))
+	if len(res) != 3 || res[0] != nil || res[1] != nil || res[2] != nil {
+		t.Fatalf("combined not confirmed: %v", res)
+	}
+	res = nil
+
+	// A setpoint for a room is not affected, and ECO alone keeps the settings.
+	c.Handle(ts(0x80, 0x0C))
+	c.SetEcoMode(true, done)
+	c.Handle(query)
+	if g := last(); g[11] != 0x88 || g[12] != 0x0C {
+		t.Fatalf("ECO changed the settings: % X", g)
+	}
+	c.Handle(ts(0x88, 0x0C))
+	res = nil
+
+	// Opposite change replaces, repeat waits, silence times out.
+	c.SetSystemSetting(settingAutobalance, false, done)
+	c.SetSystemSetting(settingAutobalance, false, done)
+	if len(res) != 0 || len(c.settingWrites[tsAutobalanceBit].dones) != 2 {
+		t.Fatalf("repeat: %v", res)
+	}
+	c.settingWrites[tsAutobalanceBit].created = time.Now().Add(-3 * time.Minute)
+	c.settingsTick(time.Now())
+	if len(res) != 2 || res[0] == nil || res[1] == nil || len(c.settingWrites) != 0 {
+		t.Fatalf("timeout: %v", res)
+	}
+	n := len(fr.sent)
+	c.Handle(query)
+	if len(fr.sent) != n {
+		t.Fatal("answered without a pending change")
+	}
+}
+
+func TestSystemSettingChangedMindAfterSend(t *testing.T) {
+	fr := &fakeRadio{}
+	c := NewController(fr, t.Logf, func(string, any) {}, time.Hour)
+	query := mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E")
+	off := tsFrame(0x21, time.Date(2026, 12, 28, 10, 20, 0, 0, time.UTC))
+	c.Handle(off)
+	var on1, off1 []error
+	c.SetSystemSetting(settingAutobalance, true, func(e error) { on1 = append(on1, e) })
+	c.Handle(query)
+	c.SetSystemSetting(settingAutobalance, false, func(e error) { off1 = append(off1, e) })
+	if len(on1) != 1 || on1[0] == nil || len(off1) != 0 {
+		t.Fatalf("on %v, off %v", on1, off1)
+	}
+	c.Handle(query)
+	if g := fr.sent[len(fr.sent)-1]; g[12] != 0 {
+		t.Fatalf("off not sent: % X", g)
+	}
+	c.Handle(off)
+	if len(off1) != 1 || off1[0] != nil {
+		t.Fatalf("off not confirmed: %v", off1)
+	}
+}

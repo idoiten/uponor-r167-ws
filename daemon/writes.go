@@ -116,7 +116,7 @@ func (c *Controller) writeFlag(now time.Time) byte {
 		}
 	}
 	if next == nil {
-		return c.ecoFlag(now) | c.clockFlag(now)
+		return c.ecoFlag(now) | c.settingsFlag(now) | c.clockFlag(now)
 	}
 	return 0x80 | next.ch
 }

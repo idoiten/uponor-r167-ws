@@ -50,17 +50,17 @@
       },
       "technical_alarm": {
         "name": "Technical alarm"
+      }
+    },
+    "switch": {
+      "eco_mode": {
+        "name": "ECO mode"
       },
       "autobalance": {
         "name": "Autobalance"
       },
       "supply_diagnostic": {
         "name": "Supply diagnostic"
-      }
-    },
-    "switch": {
-      "eco_mode": {
-        "name": "ECO mode"
       }
     },
     "button": {

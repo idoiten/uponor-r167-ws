@@ -210,6 +210,10 @@ class UponorWsClient:
         """Switch ECO mode (Away on the I-167) and wait until it is confirmed."""
         await self._command({"type": "set_eco_mode", "value": on}, timeout)
 
+    async def set_system_setting(self, key: str, on: bool, timeout: float = COMMAND_TIMEOUT) -> None:
+        """Change "autobalance" or "supply_diagnostic" and wait until it is confirmed."""
+        await self._command({"type": f"set_{key}", "value": on}, timeout)
+
     async def set_clock(self, timeout: float = COMMAND_TIMEOUT) -> None:
         """Set the I-167's clock to local time and wait until it is confirmed."""
         value = dt_util.now().strftime("%Y-%m-%dT%H:%M:%S")

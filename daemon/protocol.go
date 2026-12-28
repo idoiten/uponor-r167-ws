@@ -186,6 +186,8 @@ type Controller struct {
 	tsRegs []byte
 	// pending ECO mode (Home/Away) change
 	ecoWrite *pendingEco
+	// pending changes of settings in the I-167's first register, by bit
+	settingWrites map[uint16]*pendingSetting
 	// pending change of the I-167's clock
 	clockWrite *pendingClock
 	// watch logging of undecoded frames
@@ -209,6 +211,7 @@ func NewController(radio Transport, logf func(string, ...any), pub func(string, 
 		chanAddr:        map[byte]byte{},
 		rooms:           map[byte]*Room{},
 		writes:          map[byte]*pendingWrite{},
+		settingWrites:   map[uint16]*pendingSetting{},
 		lateWrites:      map[byte]lateWrite{},
 	}
 }
@@ -561,6 +564,7 @@ func (c *Controller) onTouchScreen(p []byte, now time.Time) {
 	reg0 := u16(p, 15)
 	c.tsRegs = append(c.tsRegs[:0], p[15:43]...)
 	c.confirmEco(reg0&tsEcoModeBit != 0)
+	c.confirmSettings(reg0)
 	c.onClock(now)
 	changed := false
 	if s := clockSettable(c.tsRegs); s != c.system.ClockSettable {
@@ -575,12 +579,11 @@ func (c *Controller) onTouchScreen(p []byte, now time.Time) {
 		changed = true
 	}
 	for _, s := range []struct {
-		dst  **bool
-		bit  uint16
-		name string
+		dst **bool
+		systemSetting
 	}{
-		{&c.system.Autobalance, tsAutobalanceBit, "autobalance"},
-		{&c.system.SupplyDiagnostic, tsSupplyDiagnosticBit, "supply diagnostic"},
+		{&c.system.Autobalance, settingAutobalance},
+		{&c.system.SupplyDiagnostic, settingSupplyDiagnostic},
 	} {
 		known := *s.dst != nil
 		if setFlag(s.dst, reg0&s.bit != 0) {
@@ -639,6 +642,7 @@ func (c *Controller) Watch() {
 		c.expireWrites(now)
 		c.ecoTick(now)
 		c.clockTick(now)
+		c.settingsTick(now)
 		if c.frames != lastFrames {
 			c.pub("stats", c.statusLocked(now))
 			lastFrames = c.frames

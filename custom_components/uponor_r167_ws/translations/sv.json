@@ -50,17 +50,17 @@
       },
       "technical_alarm": {
         "name": "Tekniskt larm"
+      }
+    },
+    "switch": {
+      "eco_mode": {
+        "name": "ECO-läge"
       },
       "autobalance": {
         "name": "Autobalansering"
       },
       "supply_diagnostic": {
         "name": "Framledningskontroll"
-      }
-    },
-    "switch": {
-      "eco_mode": {
-        "name": "ECO-läge"
       }
     },
     "button": {

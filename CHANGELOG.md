@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.15.0] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Changed
+- *Autobalance* and *Supply diagnostic* are now switches in Home Assistant
+  instead of read-only sensors. The old sensors are removed; update
+  automations and dashboards that use them. A change waits until the I-167
+  reports it, and gives an error if it does not within 2 minutes.
+
 ## [0.14.1] - 2026-12-28
 
 Only uhomed needs updating.

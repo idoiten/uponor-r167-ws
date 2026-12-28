@@ -1,4 +1,4 @@
-"""Binary sensors: radio connectivity, system settings, per-room bypass and alarms."""
+"""Binary sensors: radio connectivity, per-room bypass and alarms."""
 
 from __future__ import annotations
 
@@ -15,13 +15,7 @@ from .entity import UponorWsEntity, UponorWsRoomEntity, setup_room_platform
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
     data = hass.data[DOMAIN][entry.entry_id]
     client = data["client"]
-    async_add_entities(
-        [
-            UponorWsRadioSensor(entry, client),
-            UponorWsSettingSensor(entry, client, "autobalance", "mdi:scale-balance"),
-            UponorWsSettingSensor(entry, client, "supply_diagnostic", "mdi:thermometer-water"),
-        ]
-    )
+    async_add_entities([UponorWsRadioSensor(entry, client)])
     setup_room_platform(
         hass,
         entry,
@@ -67,29 +61,6 @@ class UponorWsRadioSensor(UponorWsEntity, BinarySensorEntity):
             "records": s.get("records"),
             "rejected_data_frames": s.get("rejected_data_frames"),
         }
-
-
-class UponorWsSettingSensor(UponorWsEntity, BinarySensorEntity):
-    """A system setting on the I-167, on when it is active there."""
-
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, entry: ConfigEntry, client, key: str, icon: str) -> None:
-        super().__init__(entry, client)
-        self._key = key
-        self._attr_translation_key = key
-        self._attr_icon = icon
-        self._attr_unique_id = f"{DOMAIN}_{key}"
-        host, port = entry.data["host"], entry.data["port"]
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f"{host}:{port}")})
-
-    @property
-    def is_on(self) -> bool | None:
-        return self._client.system.get(self._key)
-
-    @property
-    def available(self) -> bool:
-        return self._client.connected and not self._client.radio_silent and self.is_on is not None
 
 
 class UponorWsBypassSensor(UponorWsRoomEntity, BinarySensorEntity):

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.14.1"
+const version = "0.15.0"
 
 //go:embed index.html favicon.png
 var webFiles embed.FS
@@ -209,6 +209,17 @@ func main() {
 					return
 				}
 				ctrl.SetEcoMode(on, reply)
+			case "set_autobalance", "set_supply_diagnostic":
+				var on bool
+				if json.Unmarshal(cmd.Value, &on) != nil {
+					reply(fmt.Errorf("%s needs a boolean value", cmd.Type))
+					return
+				}
+				s := settingAutobalance
+				if cmd.Type == "set_supply_diagnostic" {
+					s = settingSupplyDiagnostic
+				}
+				ctrl.SetSystemSetting(s, on, reply)
 			case "set_clock":
 				var t string
 				if json.Unmarshal(cmd.Value, &t) != nil {

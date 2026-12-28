@@ -52,7 +52,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # information is the climate entity's action, so it was removed.
     ent_reg = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        if ent.domain == "binary_sensor" and ent.unique_id.endswith("_heating"):
+        # 0.14 had read-only sensors for these; they are switches since 0.15.0.
+        if ent.domain == "binary_sensor" and (
+            ent.unique_id.endswith("_heating")
+            or ent.unique_id in (f"{DOMAIN}_autobalance", f"{DOMAIN}_supply_diagnostic")
+        ):
             ent_reg.async_remove(ent.entity_id)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {

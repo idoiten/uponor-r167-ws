@@ -125,7 +125,7 @@ Register bits, from the register map in Uponor's own gateway software
 The I-167 broadcasts its own system registers in an `FF 17` frame (43
 bytes, about every 8 s). Bytes 15-16 hold its first register; bit `0800` is
 ECO mode (Away) ✓, in line with `forced_eco_mode` in `TS_REGMAP`; `0008` is
-autobalance and `0004` supply diagnostic (found in the I-167's firmware). Bytes 19-20
+autobalance and `0004` supply diagnostic ✓. They are changed like ECO mode. Bytes 19-20
 are its software version. Bytes 31-36 are its clock: `(year-2000)<<7 | month<<3 |
 weekday` (Monday = 0), `day<<11 | hour<<6 | minute` and seconds.
 
@@ -157,6 +157,8 @@ Client commands:
   controller confirms the new value, or `success: false` and an `error`.
 - `{"type": "set_eco_mode", "id": 2, "value": true}` – ECO mode on (Away)
   or off (Home); answered the same way when the I-167 reports the change.
+- `{"type": "set_autobalance", "id": 4, "value": true}` and
+  `set_supply_diagnostic` – the settings of those names on the I-167.
 - `{"type": "set_clock", "id": 3, "value": "2026-12-28T10:30:00"}` – set the
   I-167's clock to this local time; needs `clock_settable`.
 

@@ -118,7 +118,7 @@ func (c *Controller) onSystemWriteQuery(p []byte, now time.Time) {
 		c.finishClock(errors.New("the I-167's firmware cannot set the clock from the R-167"))
 		w = nil
 	}
-	if e == nil && w == nil || len(c.tsRegs) != 28 || p[8] != 0x00 || p[10] != 0x0E {
+	if e == nil && w == nil && len(c.settingWrites) == 0 || len(c.tsRegs) != 28 || p[8] != 0x00 || p[10] != 0x0E {
 		c.log("system write query without a pending change, ignored: % X", p)
 		return
 	}
@@ -130,6 +130,7 @@ func (c *Controller) onSystemWriteQuery(p []byte, now time.Time) {
 			regs[0] &^= tsEcoModeBit >> 8
 		}
 	}
+	c.putSettings(regs)
 	if w != nil {
 		putClock(regs, w.want(now))
 	}
@@ -144,6 +145,7 @@ func (c *Controller) onSystemWriteQuery(p []byte, now time.Time) {
 		e.attempts++
 		c.log("sent ECO mode %v, attempt %d", e.want, e.attempts)
 	}
+	c.settingsSent(now)
 	if w != nil {
 		w.sentAt = now
 		w.attempts++
