@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -29,9 +30,25 @@ type wsConn struct {
 	once sync.Once
 }
 
+// sameOrigin rejects connections opened by other web sites: a browser lets
+// any page connect to a WebSocket on the local network, but always tells
+// where the page came from. Clients that are not browsers (Home Assistant)
+// send no Origin.
+func sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	return err == nil && strings.EqualFold(u.Host, r.Host)
+}
+
 func wsUpgrade(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		return nil, errors.New("not a websocket request")
+	}
+	if !sameOrigin(r) {
+		return nil, errors.New("connections from other web sites are not allowed")
 	}
 	key := r.Header.Get("Sec-WebSocket-Key")
 	if key == "" {

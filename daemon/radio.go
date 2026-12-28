@@ -13,7 +13,7 @@ import (
 // 38400 8N1. Each frame on the serial line is the radio frame's payload
 // (starting with the system id 14 FF 3C 1A) followed by a CRC-16/MODBUS,
 // little-endian. There is no length byte; frames are delimited by
-// finding the shortest prefix whose CRC matches.
+// their known length (see knownLengths) and CRC.
 
 const maxFrameLen = 96
 
@@ -45,6 +45,51 @@ func validFrame(f []byte) bool {
 	return f[len(f)-2] == byte(c) && f[len(f)-1] == byte(c>>8)
 }
 
+// knownLengths gives the payload lengths of the frame types uhomed acts on,
+// by bytes [4] and [5]. The CRC alone cannot tell where a frame ends: when
+// its last byte is 00, the frame cut one byte short may check out as well
+// (about 1 frame in 250), and random matches happen at any length.
+func knownLengths(b []byte) []int {
+	if len(b) < 6 || string(b[:4]) != string(systemID) {
+		return nil
+	}
+	switch [2]byte{b[4], b[5]} {
+	case [2]byte{0x1F, 0x80}:
+		return []int{36}
+	case [2]byte{0x1F, 0x86}:
+		return []int{49}
+	case [2]byte{0x1F, 0x85}:
+		return []int{11}
+	case [2]byte{0xFF, 0x17}:
+		return []int{43}
+	case [2]byte{0x01, 0x17}:
+		return []int{23, 29, 31, 37}
+	}
+	return nil
+}
+
+// frameLen returns the length (with CRC) of the frame at the start of b,
+// or 0 if there is none. wait means that more bytes may complete it.
+func frameLen(b []byte, idle bool) (n int, wait bool) {
+	longest := 0
+	for _, l := range knownLengths(b) {
+		longest = l + 2
+		if len(b) >= longest && validFrame(b[:longest]) {
+			return longest, false
+		}
+	}
+	if len(b) < longest && !idle {
+		return 0, true
+	}
+	// Unknown type or length: the shortest prefix whose CRC matches.
+	for l := 8; l <= len(b) && l <= maxFrameLen; l++ {
+		if validFrame(b[:l]) {
+			return l, false
+		}
+	}
+	return 0, len(b) < maxFrameLen && !idle
+}
+
 // Framer turns a byte stream into CRC-valid frames (payload without CRC).
 type Framer struct {
 	buf []byte
@@ -58,21 +103,15 @@ func (f *Framer) Push(data []byte, idle bool) [][]byte {
 	f.buf = append(f.buf, data...)
 	var out [][]byte
 	for len(f.buf) >= 8 {
-		found := 0
-		for l := 8; l <= len(f.buf) && l <= maxFrameLen; l++ {
-			if validFrame(f.buf[:l]) {
-				found = l
-				break
-			}
+		found, wait := frameLen(f.buf, idle)
+		if wait {
+			break // probably an incomplete frame
 		}
 		if found == 0 {
-			if len(f.buf) >= maxFrameLen || idle {
-				// No frame starts here: skip one byte and resync.
-				f.Dropped++
-				f.buf = f.buf[1:]
-				continue
-			}
-			break // probably an incomplete frame; wait for more bytes
+			// No frame starts here: skip one byte and resync.
+			f.Dropped++
+			f.buf = f.buf[1:]
+			continue
 		}
 		out = append(out, append([]byte{}, f.buf[:found-2]...))
 		f.buf = f.buf[found:]

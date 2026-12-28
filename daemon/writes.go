@@ -38,15 +38,14 @@ type lateWrite struct {
 }
 
 type pendingWrite struct {
-	addr      byte
-	ch        byte
-	raw       uint16
-	value     float64
-	created   time.Time
-	flaggedAt time.Time
-	sentAt    time.Time
-	attempts  int
-	done      func(error)
+	addr     byte
+	ch       byte
+	raw      uint16
+	value    float64
+	created  time.Time
+	sentAt   time.Time
+	attempts int
+	done     func(error)
 }
 
 // cToRaw converts °C to the system's 0.1 °F encoding.
@@ -89,18 +88,26 @@ func (c *Controller) SetSetpoint(id string, value float64, done func(error)) {
 	c.log("setpoint %.1f queued for %s (0x%02X)", value, r.Name, addr)
 }
 
+// expireWrites fails setpoint writes that have waited too long. Also called
+// periodically, so they time out even when the I-167 has gone silent.
+func (c *Controller) expireWrites(now time.Time) {
+	for addr, w := range c.writes {
+		if now.Sub(w.created) <= writeTimeout {
+			continue
+		}
+		c.log("setpoint write for 0x%02X timed out", addr)
+		w.done(errors.New("the heating system did not confirm the new setpoint"))
+		delete(c.writes, addr)
+		c.lateWrites[addr] = lateWrite{value: w.value, until: now.Add(writeLateWindow)}
+	}
+}
+
 // writeFlag returns the value for byte [11] of the next acknowledgement:
 // 0x80|channel when a write is waiting to be picked up, otherwise 0.
 func (c *Controller) writeFlag(now time.Time) byte {
+	c.expireWrites(now)
 	var next *pendingWrite
-	for addr, w := range c.writes {
-		if now.Sub(w.created) > writeTimeout {
-			c.log("setpoint write for 0x%02X timed out", addr)
-			w.done(errors.New("the heating system did not confirm the new setpoint"))
-			delete(c.writes, addr)
-			c.lateWrites[addr] = lateWrite{value: w.value, until: now.Add(writeLateWindow)}
-			continue
-		}
+	for _, w := range c.writes {
 		if !w.sentAt.IsZero() && now.Sub(w.sentAt) < writeResendAfter {
 			continue // sent, waiting for confirmation
 		}
@@ -111,7 +118,6 @@ func (c *Controller) writeFlag(now time.Time) byte {
 	if next == nil {
 		return c.ecoFlag(now)
 	}
-	next.flaggedAt = now
 	return 0x80 | next.ch
 }
 

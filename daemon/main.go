@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.11.3"
+const version = "0.12.0"
 
 //go:embed index.html favicon.png
 var webFiles embed.FS
@@ -154,6 +154,7 @@ func main() {
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		c, err := wsUpgrade(w, r)
 		if err != nil {
+			logf("websocket from %s refused: %v", r.RemoteAddr, err)
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

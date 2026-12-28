@@ -172,12 +172,10 @@ type Controller struct {
 	pendingAt   time.Time
 	lastRequest time.Time
 	nextSystem  time.Time
-	lastMissing byte
+	recordTries map[byte]int // requests for channels that never sent a record
 
 	// setpoint writes waiting to be sent or confirmed, by room address
 	writes map[byte]*pendingWrite
-	// last seen first system register of the I-167 (FF 17 frame)
-	tsReg0 *uint16
 	// last FF 17 payload bytes [15:43], echoed back when ECO mode changes
 	tsRegs []byte
 	// pending ECO mode (Home/Away) change
@@ -199,6 +197,7 @@ func NewController(radio Transport, logf func(string, ...any), pub func(string, 
 		pub:             pub,
 		requestInterval: reqInterval,
 		names:           map[byte]string{},
+		recordTries:     map[byte]int{},
 		chanAddr:        map[byte]byte{},
 		rooms:           map[byte]*Room{},
 		writes:          map[byte]*pendingWrite{},
@@ -329,6 +328,10 @@ func (c *Controller) onNameFrame(p []byte, now time.Time) {
 	}
 }
 
+// maxFirstTries is how often a room without a record is asked for ahead of
+// the others.
+const maxFirstTries = 3
+
 // nextRequest decides whether this acknowledgement should also ask for
 // a record, and which one.
 func (c *Controller) nextRequest(now time.Time) byte {
@@ -344,21 +347,20 @@ func (c *Controller) nextRequest(now time.Time) byte {
 		c.lastRequest, c.pendingAt, c.pendingCh = now, now, 0x10
 		return 0x90
 	}
-	// Rooms we have never received a record for go first.
-	var missing []byte
-	for ch := range c.names {
-		if _, ok := c.chanAddr[ch]; !ok {
-			missing = append(missing, ch)
+	// Rooms we have never received a record for go first, but only for a
+	// few tries: after that they take turns with the others, so a channel
+	// that never answers (a removed thermostat) cannot starve the rest.
+	var ch byte
+	for k := range c.names {
+		if _, ok := c.chanAddr[k]; ok || c.recordTries[k] >= maxFirstTries {
+			continue
+		}
+		if ch == 0 || c.recordTries[k] < c.recordTries[ch] || c.recordTries[k] == c.recordTries[ch] && k < ch {
+			ch = k
 		}
 	}
-	var ch byte
-	if len(missing) > 0 {
-		sort.Slice(missing, func(i, j int) bool { return missing[i] < missing[j] })
-		ch = missing[0]
-		if c.lastMissing == ch && len(missing) > 1 {
-			ch = missing[1] // don't get stuck on one room that never answers
-		}
-		c.lastMissing = ch
+	if ch != 0 {
+		c.recordTries[ch]++
 	} else {
 		if len(c.queue) == 0 {
 			for k := range c.names {
@@ -542,7 +544,6 @@ const tsEcoModeBit = 0x0800
 
 func (c *Controller) onTouchScreen(p []byte) {
 	reg0 := u16(p, 15)
-	c.tsReg0 = &reg0
 	c.tsRegs = append(c.tsRegs[:0], p[15:43]...)
 	c.confirmEco(reg0&tsEcoModeBit != 0)
 	known := c.system.EcoMode != nil
@@ -595,6 +596,7 @@ func (c *Controller) Watch() {
 			c.pub("status", c.statusLocked(now))
 		}
 		last = ok
+		c.expireWrites(now)
 		c.ecoTick(now)
 		if c.frames != lastFrames {
 			c.pub("stats", c.statusLocked(now))

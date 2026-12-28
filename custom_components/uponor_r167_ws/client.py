@@ -14,6 +14,8 @@ _LOGGER = logging.getLogger(__name__)
 
 RECONNECT_MIN = 2  # seconds
 RECONNECT_MAX = 60  # seconds
+# uhomed gives up on a change after 120 s and says so; wait a little longer.
+COMMAND_TIMEOUT = 150  # seconds
 
 
 class UponorWsError(Exception):
@@ -83,13 +85,19 @@ class UponorWsClient:
                     delay = RECONNECT_MIN
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
-                            self._handle(msg.data)
+                            try:
+                                self._handle(msg.data)
+                            except Exception:  # noqa: BLE001
+                                # One bad message must not end the connection loop.
+                                _LOGGER.exception("Uponor R-167 WS: could not handle %s", msg.data)
                         elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                             break
             except asyncio.CancelledError:
                 raise
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
                 _LOGGER.debug("Uponor R-167 WS: connection failed: %s", err)
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Uponor R-167 WS: unexpected error, reconnecting")
             self._ws = None
             for fut in self._results.values():
                 if not fut.done():
@@ -146,12 +154,11 @@ class UponorWsClient:
         elif kind == "error":
             _LOGGER.warning("Uponor R-167 WS: device reported: %s", data)
 
-
-    async def set_setpoint(self, room_id: str, value: float, timeout: float = 75) -> None:
+    async def set_setpoint(self, room_id: str, value: float, timeout: float = COMMAND_TIMEOUT) -> None:
         """Change a room's setpoint and wait until the controller confirms it."""
         await self._command({"type": "set_setpoint", "room": room_id, "value": value}, timeout)
 
-    async def set_eco_mode(self, on: bool, timeout: float = 150) -> None:
+    async def set_eco_mode(self, on: bool, timeout: float = COMMAND_TIMEOUT) -> None:
         """Switch ECO mode (Away on the I-167) and wait until it is confirmed."""
         await self._command({"type": "set_eco_mode", "value": on}, timeout)
 
@@ -167,6 +174,8 @@ class UponorWsClient:
             await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError as err:
             raise UponorWsError("no answer from uhomed") from err
+        except (aiohttp.ClientError, OSError) as err:
+            raise UponorWsError(f"connection lost: {err}") from err
         finally:
             self._results.pop(cmd_id, None)
 

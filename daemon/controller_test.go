@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -707,5 +709,115 @@ func TestEcoModeRequeueKeepsTimeout(t *testing.T) {
 	c.ecoTick(time.Now().Add(time.Minute))
 	if len(errs) != 2 || errs[0] == nil || c.ecoWrite != nil {
 		t.Fatalf("timeout: %v", errs)
+	}
+}
+
+// The CRC of this record (logged 2026-10-08 14:08:20) ends in 00, and it
+// checks out one byte short as well.
+func TestFramerChecksumEndingInZero(t *testing.T) {
+	rec := mustHex("14ff3c1a1f86010022001300310000ffff00050000012323fb0061000002c7000001e60000000000000000000101000000")
+	wire := withCRC(rec)
+	if len(rec) != 49 || wire[50] != 0 || !validFrame(wire[:50]) {
+		t.Fatal("not the ambiguous frame this test needs")
+	}
+	next := mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E")
+	stream := append(append([]byte{}, wire...), withCRC(next)...)
+	for size := 1; size <= len(stream); size++ {
+		var f Framer
+		var got [][]byte
+		for i := 0; i < len(stream); i += size {
+			got = append(got, f.Push(stream[i:min(i+size, len(stream))], false)...)
+		}
+		if len(got) != 2 || !bytes.Equal(got[0], rec) || !bytes.Equal(got[1], next) || f.Dropped != 0 {
+			t.Fatalf("chunks of %d: got % x, %d dropped", size, got, f.Dropped)
+		}
+	}
+}
+
+func TestFramerKnownTypesNeverCut(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	for typ, n := range map[[2]byte]int{{0x1F, 0x80}: 36, {0x1F, 0x86}: 49, {0xFF, 0x17}: 43} {
+		for i := 0; i < 5000; i++ {
+			p := make([]byte, n)
+			rnd.Read(p)
+			copy(p, systemID)
+			p[4], p[5] = typ[0], typ[1]
+			var f Framer
+			// complete at once: must not wait for more bytes
+			if got := f.Push(withCRC(p), false); len(got) != 1 || !bytes.Equal(got[0], p) {
+				t.Fatalf("% x\nbecame % x", p, got)
+			}
+		}
+	}
+}
+
+// A frame that lost bytes must not hold up or swallow the next one.
+func TestFramerRecoversFromLostBytes(t *testing.T) {
+	next := mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E")
+	broken := withCRC(make([]byte, 49))[:20]
+	copy(broken, []byte{0x14, 0xFF, 0x3C, 0x1A, 0x1F, 0x86})
+	var f Framer
+	got := f.Push(append(broken, withCRC(next)...), false)
+	got = append(got, f.Push(nil, true)...)
+	if len(got) != 1 || !bytes.Equal(got[0], next) {
+		t.Fatalf("got % x", got)
+	}
+}
+
+func TestSilentRoomDoesNotBlockOthers(t *testing.T) {
+	c := NewController(&fakeRadio{}, func(string, ...any) {}, func(string, any) {}, 0)
+	now := time.Now()
+	c.nextSystem = now.Add(1000 * time.Hour)
+	for ch := byte(0x11); ch <= 0x19; ch++ {
+		c.names[ch], c.chanAddr[ch] = "x", expectedAddr(ch)
+	}
+	c.names[0x1A] = "removed"
+	asked := map[byte]int{}
+	for i := 0; i < 103; i++ {
+		now = now.Add(20 * time.Second)
+		asked[c.nextRequest(now)&0x7F]++
+	}
+	for ch := byte(0x11); ch <= 0x19; ch++ {
+		if asked[ch] != 10 {
+			t.Fatalf("channel %02X asked %d times, want 10: %v", ch, asked[ch], asked)
+		}
+	}
+	if asked[0x1A] != 13 {
+		t.Fatalf("silent channel asked %d times, want 13", asked[0x1A])
+	}
+}
+
+func TestSetpointTimesOutWhenRadioIsSilent(t *testing.T) {
+	c := NewController(&fakeRadio{}, func(string, ...any) {}, func(string, any) {}, time.Hour)
+	off := uint16(0)
+	c.rooms[0x4A] = &Room{ID: "4a", addr: 0x4A, Channel: 0x12, Name: "K-E-V", block: make([]byte, 12), ecoOffset: &off}
+	var got error
+	c.SetSetpoint("4a", 22, func(err error) { got = err })
+	c.expireWrites(time.Now().Add(writeTimeout - time.Second))
+	if got != nil {
+		t.Fatal("timed out too early")
+	}
+	c.expireWrites(time.Now().Add(writeTimeout + time.Second))
+	if got == nil || len(c.writes) != 0 {
+		t.Fatalf("err %v, %d writes left", got, len(c.writes))
+	}
+}
+
+func TestSameOrigin(t *testing.T) {
+	for origin, want := range map[string]bool{
+		"":                           true, // Home Assistant
+		"http://10.10.10.151:8765":   true,
+		"https://example.com":        false,
+		"http://10.10.10.151":        false,
+		"null":                       false,
+		"http://10.10.10.151:8765.x": false,
+	} {
+		r, _ := http.NewRequest("GET", "http://10.10.10.151:8765/ws", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		if got := sameOrigin(r); got != want {
+			t.Errorf("origin %q: %v, want %v", origin, got, want)
+		}
 	}
 }

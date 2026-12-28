@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.12.0] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Fixed
+- About 1 radio frame in 250 was cut one byte short and thrown away: when a
+  frame's checksum ends in 00, the shorter frame may check out too. Since
+  the same content always has the same checksum, a certain value could stay
+  missing until it changed. Frames are now recognised by their known length.
+- Home Assistant gave up on a setpoint change after 75 s while uhomed keeps
+  trying for 120 s, so a change could be reported as failed and still go
+  through. It now waits for uhomed's answer.
+- A setpoint change never timed out if the I-167 went silent, leaving the web
+  page at "Sending…".
+- A room with a name that never answers (e.g. a removed thermostat) stopped
+  uhomed from asking for all other rooms' records. It now gets three tries
+  and then takes turns with the others.
+- An unexpected message from uhomed ended the integration's connection for
+  good while the entities still looked available. It is now logged and
+  skipped, and any other error leads to a reconnect.
+- A connection lost while sending a change gives a clear error.
+
+### Security
+- The WebSocket refuses connections opened by other web sites. Before, a
+  page visited from a computer at home could change setpoints and ECO mode.
+
 ## [0.11.4] - 2026-11-05
 
 ### Fixed
