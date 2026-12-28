@@ -64,6 +64,8 @@
   <section class="system">
     <div class="tile"><div class="label">Outdoor</div><div class="value" id="outdoor">–</div></div>
     <div class="tile"><div class="label">Average indoor</div><div class="value" id="average">–</div></div>
+    <div class="tile" title="Setting on the I-167"><div class="label">Autobalance</div><div class="value" id="autobalance">–</div></div>
+    <div class="tile" title="Setting on the I-167"><div class="label">Supply diagnostic</div><div class="value" id="supplydiag">–</div></div>
   </section>
   <section class="rooms" id="rooms"></section>
   <footer id="footer"></footer>
@@ -80,6 +82,7 @@ const ALARMS = [
   { key: "technical_alarm", label: "Technical", alarm: "Technical alarm" },
 ];
 
+const onOff = v => v == null ? "–" : (v ? "On" : "Off");
 const fmt = v => (v === null || v === undefined) ? "–" : v.toFixed(1) + " °C";
 
 function ago(ts) {
@@ -231,6 +234,8 @@ function renderSystem(s) {
   system = s;
   document.getElementById("outdoor").textContent = fmt(s.outdoor_temperature);
   document.getElementById("average").textContent = fmt(s.average_temperature);
+  document.getElementById("autobalance").textContent = onOff(s.autobalance);
+  document.getElementById("supplydiag").textContent = onOff(s.supply_diagnostic);
   document.getElementById("ecomode").style.display = s.eco_mode ? "" : "none";
   if (modeChanged) rooms.forEach(r => renderRoom(r, false));
 }

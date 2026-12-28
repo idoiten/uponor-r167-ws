@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.1] - 2026-12-28
+
+Only uhomed needs updating.
+
+### Added
+- Web page: shows whether autobalance and supply diagnostic are active on the
+  I-167.
+
 ## [0.14.0] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

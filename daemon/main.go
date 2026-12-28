@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.14.0"
+const version = "0.14.1"
 
 //go:embed index.html favicon.png
 var webFiles embed.FS
