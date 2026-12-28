@@ -115,6 +115,13 @@ function setMsg(id, text, cls) {
   m.className = "msg" + (cls ? " " + cls : "");
 }
 
+// Lowest value to step down to: the room's minimum, or the current setpoint
+// when ECO has already lowered it below that.
+function lowest(r) {
+  if (r.min == null) return -Infinity;
+  return r.setpoint == null ? r.min : Math.min(r.min, r.setpoint - ecoOffset(r));
+}
+
 function step(id, delta) {
   const r = rooms.get(id);
   if (!r || r.setpoint == null) return;
@@ -122,7 +129,7 @@ function step(id, delta) {
   const d = drafts.get(id) || { value: r.setpoint - off };
   if (d.sending) return;
   let v = Math.round((d.value + delta) * 2) / 2;
-  if (r.min != null) v = Math.max(r.min, v);
+  v = Math.max(lowest(r), v);
   if (r.max != null) v = Math.min(r.max - off, v); // the comfort setpoint (shown + offset) stays within max
   d.value = v;
   d.offset = off;
@@ -204,7 +211,7 @@ function renderRoom(r, flash) {
   spv.textContent = fmt(shown);
   spv.className = "spv" + (d ? " draft" : "");
   const busy = !!(d && d.sending) || r.setpoint == null;
-  el.querySelector(".dec").disabled = busy || (r.min != null && shown <= r.min);
+  el.querySelector(".dec").disabled = busy || shown <= lowest(r);
   el.querySelector(".inc").disabled = busy || (r.max != null && shown >= r.max - off);
   const lbl = el.querySelector(".sp .label");
   lbl.textContent = off ? "Setpoint (ECO)" : "Setpoint";

@@ -16,6 +16,9 @@ RECONNECT_MIN = 2  # seconds
 RECONNECT_MAX = 60  # seconds
 # uhomed gives up on a change after 120 s and says so; wait a little longer.
 COMMAND_TIMEOUT = 150  # seconds
+# uhomed reports the radio as lost after a minute without frames. This much
+# later the last values are considered out of date (about 5 minutes in all).
+RADIO_SILENT_AFTER = 240  # seconds
 
 
 class UponorWsError(Exception):
@@ -33,6 +36,9 @@ class UponorWsClient:
         self.status: dict[str, Any] = {}
         self.device: dict[str, Any] = {}
         self.connected = False
+        # the radio has been quiet so long that the values are out of date
+        self.radio_silent = False
+        self._silent_timer: asyncio.TimerHandle | None = None
         self._task: asyncio.Task | None = None
         self._first_snapshot = asyncio.Event()
         self._listeners: list[Callable[[str, Any], None]] = []
@@ -56,6 +62,27 @@ class UponorWsClient:
     def radio_ok(self) -> bool:
         return self.connected and bool(self.status.get("radio_ok"))
 
+    def _track_radio(self) -> None:
+        """Start or stop the countdown to radio_silent from the latest status."""
+        if self.status.get("radio_ok"):
+            self._cancel_silent_timer()
+            self.radio_silent = False
+        elif not self.radio_silent and self._silent_timer is None:
+            self._silent_timer = asyncio.get_running_loop().call_later(
+                RADIO_SILENT_AFTER, self._on_radio_silent
+            )
+
+    def _on_radio_silent(self) -> None:
+        self._silent_timer = None
+        self.radio_silent = True
+        _LOGGER.warning("Uponor R-167 WS: no radio traffic, the rooms are unavailable until it returns")
+        self._notify("radio_silent", True)
+
+    def _cancel_silent_timer(self) -> None:
+        if self._silent_timer:
+            self._silent_timer.cancel()
+            self._silent_timer = None
+
     async def start(self, timeout: float = 15) -> None:
         """Start the connection loop and wait for the first snapshot."""
         self._task = asyncio.create_task(self._run())
@@ -66,6 +93,7 @@ class UponorWsClient:
             raise UponorWsError(f"No snapshot from {self.url} within {timeout} s") from err
 
     async def stop(self) -> None:
+        self._cancel_silent_timer()
         if self._task:
             self._task.cancel()
             try:
@@ -119,6 +147,7 @@ class UponorWsClient:
         kind, data = msg.get("type"), msg.get("data")
         if kind == "snapshot":
             self.status = data.get("status", {})
+            self._track_radio()
             self.system = data.get("system", {})
             self.device = data.get("device") or {}
             new = {r["id"]: r for r in data.get("rooms", [])}
@@ -143,6 +172,7 @@ class UponorWsClient:
             self._notify("device", data)
         elif kind == "status":
             self.status = data
+            self._track_radio()
             self._notify("status", data)
         elif kind == "result":
             fut = self._results.pop(data.get("id"), None)

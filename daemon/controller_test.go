@@ -11,8 +11,11 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // fakeRadio answers record requests with records captured from the real
@@ -819,5 +822,79 @@ func TestSameOrigin(t *testing.T) {
 		if got := sameOrigin(r); got != want {
 			t.Errorf("origin %q: %v, want %v", origin, got, want)
 		}
+	}
+}
+
+// While the radio loop runs the watchdog is fed; when it has stalled uhomed
+// ends without disarming the watchdog.
+func TestWatchdogFollowsRadioLoop(t *testing.T) {
+	dev := t.TempDir() + "/watchdog"
+	os.WriteFile(dev, nil, 0644)
+	var idle atomic.Int64
+	stalled := make(chan struct{})
+	stopped := make(chan struct{})
+	go feedWatchdog(dev, 5*time.Millisecond, func() time.Duration { return time.Duration(idle.Load()) },
+		func() { close(stalled) }, make(chan struct{}), stopped)
+	idle.Store(int64(radioStallLimit)) // at the limit is still fine
+	select {
+	case <-stalled:
+		t.Fatal("gave up too early")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if b, _ := os.ReadFile(dev); len(b) < 3 {
+		t.Fatalf("not fed: %q", b)
+	}
+	idle.Store(int64(radioStallLimit + time.Second))
+	select {
+	case <-stalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("did not react to a stalled radio loop")
+	}
+	<-stopped
+	if b, _ := os.ReadFile(dev); strings.Contains(string(b), "V") {
+		t.Fatalf("the watchdog was disarmed: %q", b)
+	}
+}
+
+func TestWatchdogDisarmedOnStop(t *testing.T) {
+	dev := t.TempDir() + "/watchdog"
+	os.WriteFile(dev, nil, 0644)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go feedWatchdog(dev, time.Hour, func() time.Duration { return 0 }, func() { t.Error("stalled") }, stop, stopped)
+	time.Sleep(20 * time.Millisecond)
+	close(stop)
+	<-stopped
+	if b, _ := os.ReadFile(dev); string(b) != "V" {
+		t.Fatalf("got %q, want V", b)
+	}
+}
+
+// The real radio loop on a pseudo terminal: silence keeps it alive, a frame
+// handler that hangs does not.
+func TestRadioIdle(t *testing.T) {
+	ptm, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skip("no pseudo terminals here:", err)
+	}
+	defer ptm.Close()
+	var n, unlock int32
+	syscall.Syscall(syscall.SYS_IOCTL, ptm.Fd(), syscall.TIOCGPTN, uintptr(unsafe.Pointer(&n)))
+	syscall.Syscall(syscall.SYS_IOCTL, ptm.Fd(), syscall.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock)))
+	r, err := OpenRadio(fmt.Sprintf("/dev/pts/%d", n), func(string, ...any) {})
+	if err != nil {
+		t.Skip("cannot open pseudo terminal:", err)
+	}
+	got, hang := make(chan struct{}), make(chan struct{})
+	defer close(hang)
+	go r.Run(func([]byte) { close(got); <-hang })
+	time.Sleep(time.Second)
+	if d := r.Idle(); d > 500*time.Millisecond {
+		t.Fatalf("silence counted as a stall: %v", d)
+	}
+	ptm.Write(withCRC(mustHex("14 FF 3C 1A 1F 85 00 00 00 00 0E")))
+	<-got
+	time.Sleep(time.Second)
+	if d := r.Idle(); d < 900*time.Millisecond {
+		t.Fatalf("a hanging handler was not noticed: %v", d)
 	}
 }

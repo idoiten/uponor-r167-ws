@@ -13,7 +13,7 @@ Changes are pushed to Home Assistant over a WebSocket – no polling.
 X-165 ⇄ I-167 ⇄ (868 MHz) ⇄ R-167 running uhomed ── WebSocket :8765 ── Home Assistant
 ```
 
-> **Status: 0.12.0.** Temperatures, setpoints, limits, heating demand,
+> **Status: 0.12.1.** Temperatures, setpoints, limits, heating demand,
 > bypass, alarms and ECO mode are read; setpoints and ECO mode (Home/Away)
 > can be changed. While uhomed runs, the
 > original Uponor web UI and app are not available – switch back to the

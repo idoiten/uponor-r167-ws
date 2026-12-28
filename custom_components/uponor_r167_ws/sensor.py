@@ -54,7 +54,7 @@ class UponorWsSystemSensor(UponorWsEntity, _TemperatureSensor):
 
     @property
     def available(self) -> bool:
-        return self._client.connected and self.native_value is not None
+        return self._client.connected and not self._client.radio_silent and self.native_value is not None
 
 
 class UponorWsDeviceTemperature(UponorWsEntity, _TemperatureSensor):

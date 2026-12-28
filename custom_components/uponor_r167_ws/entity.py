@@ -65,7 +65,7 @@ class UponorWsRoomEntity(UponorWsEntity):
     @property
     def available(self) -> bool:
         room = self.room
-        if not self._client.connected or room is None:
+        if not self._client.connected or self._client.radio_silent or room is None:
             return False
         return not (self._unavailable_on_radio_alarm and room.get("radio_alarm"))
 

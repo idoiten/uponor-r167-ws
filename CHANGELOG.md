@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.12.1] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Fixed
+- When the radio went silent, Home Assistant kept showing the last
+  temperatures as if they were current. After about 5 minutes without radio
+  traffic the rooms, the outdoor and average temperatures and the ECO mode
+  switch now become unavailable, until traffic returns. Shorter gaps are not
+  noticed. The *Radio* sensor still turns off after one minute.
+- uhomed kept feeding the hardware watchdog even if reading from the radio
+  had got stuck. If the radio loop stands still for 2 minutes uhomed now
+  restarts, and if that does not help the R-167 reboots. Silence on the air
+  does not count, only a radio that cannot be read.
+- Web page: with ECO on and the setpoint lowered below the room's minimum,
+  "+" jumped straight to the minimum. It now steps 0.5 °C at a time.
+
 ## [0.12.0] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

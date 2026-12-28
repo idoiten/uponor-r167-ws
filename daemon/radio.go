@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -128,7 +129,25 @@ type Radio struct {
 	fd  int
 	mu  sync.Mutex
 	log func(string, ...any)
+	hb  heartbeat
 }
+
+// heartbeat tells whether the radio loop is still going round. It uses the
+// monotonic clock: the R-167's wall clock jumps when NTP sets it at boot.
+type heartbeat struct{ last atomic.Int64 }
+
+var clockStart = time.Now()
+
+func (h *heartbeat) beat() { h.last.Store(int64(time.Since(clockStart))) }
+
+func (h *heartbeat) idle() time.Duration {
+	return time.Since(clockStart) - time.Duration(h.last.Load())
+}
+
+// Idle returns how long ago the radio loop last completed a read. A read
+// returns after 100 ms even when the air is silent, so this only grows when
+// reading fails or the handling of a frame has got stuck.
+func (r *Radio) Idle() time.Duration { return r.hb.idle() }
 
 func setRaw(fd int) error {
 	var t syscall.Termios
@@ -159,7 +178,9 @@ func OpenRadio(dev string, logf func(string, ...any)) (*Radio, error) {
 		return nil, err
 	}
 	syscall.SetNonblock(fd, false)
-	return &Radio{fd: fd, log: logf}, nil
+	r := &Radio{fd: fd, log: logf}
+	r.hb.beat()
+	return r, nil
 }
 
 // Run reads frames forever and hands each payload to handle.
@@ -179,6 +200,7 @@ func (r *Radio) Run(handle func([]byte)) {
 		for _, p := range fr.Push(rd[:n], n == 0) {
 			handle(p)
 		}
+		r.hb.beat()
 	}
 }
 

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.12.0"
+const version = "0.12.1"
 
 //go:embed index.html favicon.png
 var webFiles embed.FS
@@ -48,9 +48,17 @@ func logf(format string, a ...any) {
 	}
 }
 
+// radioStallLimit: how long the radio loop may stand still before uhomed
+// gives up. It normally goes round at least every 100 ms.
+const radioStallLimit = 2 * time.Minute
+
 // feedWatchdog keeps the hardware watchdog (60 s timeout) alive and
 // disarms it cleanly ("magic close") when the daemon is stopped.
-func feedWatchdog(dev string, stop <-chan struct{}, stopped chan<- struct{}) {
+//
+// If the radio loop has stalled (idle), onStall is called instead of feeding.
+// It ends uhomed without disarming the watchdog: monit starts it again, and
+// if that does not happen within 60 s the R-167 reboots.
+func feedWatchdog(dev string, interval time.Duration, idle func() time.Duration, onStall func(), stop <-chan struct{}, stopped chan<- struct{}) {
 	defer close(stopped)
 	f, err := os.OpenFile(dev, os.O_WRONLY, 0)
 	if err != nil {
@@ -58,11 +66,16 @@ func feedWatchdog(dev string, stop <-chan struct{}, stopped chan<- struct{}) {
 		return
 	}
 	logf("watchdog: feeding %s", dev)
-	t := time.NewTicker(5 * time.Second)
+	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
 		select {
 		case <-t.C:
+			if d := idle(); d > radioStallLimit {
+				logf("radio loop has stood still for %.0f s, restarting", d.Seconds())
+				onStall()
+				return
+			}
 			f.Write([]byte("k"))
 		case <-stop:
 			f.Write([]byte("V"))
@@ -122,6 +135,7 @@ func main() {
 	hub := NewHub(logf)
 
 	var radio Transport
+	idle := func() time.Duration { return 0 }
 	if *replay != "" {
 		radio = &ReplayRadio{path: *replay, delay: *replayDelay, log: logf}
 		*wdDev = ""
@@ -131,7 +145,7 @@ func main() {
 			logf("cannot open radio %s: %v", *dev, err)
 			os.Exit(1)
 		}
-		radio = r
+		radio, idle = r, r.Idle
 	}
 
 	ctrl := NewController(radio, logf, hub.Publish, *reqInterval)
@@ -139,7 +153,7 @@ func main() {
 	stopWD := make(chan struct{})
 	wdStopped := make(chan struct{})
 	if *wdDev != "" {
-		go feedWatchdog(*wdDev, stopWD, wdStopped)
+		go feedWatchdog(*wdDev, 5*time.Second, idle, func() { os.Exit(1) }, stopWD, wdStopped)
 	} else {
 		close(wdStopped)
 	}

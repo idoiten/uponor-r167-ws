@@ -41,7 +41,7 @@ class UponorWsEcoModeSwitch(UponorWsEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        return self._client.connected and self.is_on is not None
+        return self._client.connected and not self._client.radio_silent and self.is_on is not None
 
     async def async_turn_on(self, **kwargs) -> None:
         await self._set(True)
