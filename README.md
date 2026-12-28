@@ -84,7 +84,7 @@ Connect to `ws://<r167>:8765/ws`. The server sends JSON messages
 |---|---|
 | `snapshot` | `{status, system, device, rooms[]}` – sent on connect and on request |
 | `room` | one room, sent when any of its values change |
-| `system` | `{outdoor_temperature, average_temperature, eco_mode, clock_settable}` – `eco_mode` is Home/Away on the I-167 |
+| `system` | `{outdoor_temperature, average_temperature, eco_mode, autobalance, supply_diagnostic, clock_settable}` – `eco_mode` is Home/Away on the I-167 |
 | `clock` | `{time}` – local time on the I-167, about every 8 s |
 | `status` | `{version, radio_ok, last_frame, frames, records, rejected_data_frames}` – when the radio comes or goes |
 | `stats` | same as `status`, every 10 s while frames arrive (for the web page's counters) |
@@ -124,7 +124,8 @@ Register bits, from the register map in Uponor's own gateway software
 
 The I-167 broadcasts its own system registers in an `FF 17` frame (43
 bytes, about every 8 s). Bytes 15-16 hold its first register; bit `0800` is
-ECO mode (Away) ✓, in line with `forced_eco_mode` in `TS_REGMAP`. Bytes 19-20
+ECO mode (Away) ✓, in line with `forced_eco_mode` in `TS_REGMAP`; `0008` is
+autobalance and `0004` supply diagnostic (found in the I-167's firmware). Bytes 19-20
 are its software version. Bytes 31-36 are its clock: `(year-2000)<<7 | month<<3 |
 weekday` (Monday = 0), `day<<11 | hour<<6 | minute` and seconds.
 

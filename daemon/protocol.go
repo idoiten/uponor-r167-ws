@@ -126,6 +126,10 @@ type System struct {
 	// thermostat switch allows it): bit 11 (0x0800) of the I-167's first
 	// system register, broadcast in its FF 17 frame about every 8 s.
 	EcoMode *bool `json:"eco_mode"`
+	// Autobalance and SupplyDiagnostic are the settings of those names on
+	// the I-167 (its main settings menu), in the same register as EcoMode.
+	Autobalance      *bool `json:"autobalance"`
+	SupplyDiagnostic *bool `json:"supply_diagnostic"`
 	// ClockSettable: the I-167 runs the modified firmware (see clock.go).
 	ClockSettable bool `json:"clock_settable"`
 }
@@ -546,6 +550,13 @@ func outsideLimits(r *Room, sp float64, min, max *float64) bool {
 // FF 17 frame): forced ECO, "Away" on the I-167. Confirmed 2026-10-08.
 const tsEcoModeBit = 0x0800
 
+// Settings in the same register, found in the I-167's firmware: its menus
+// read and write these bits directly.
+const (
+	tsSupplyDiagnosticBit = 0x0004
+	tsAutobalanceBit      = 0x0008
+)
+
 func (c *Controller) onTouchScreen(p []byte, now time.Time) {
 	reg0 := u16(p, 15)
 	c.tsRegs = append(c.tsRegs[:0], p[15:43]...)
@@ -562,6 +573,22 @@ func (c *Controller) onTouchScreen(p []byte, now time.Time) {
 			c.log("ECO mode (Home/Away on the I-167): %v", *c.system.EcoMode)
 		}
 		changed = true
+	}
+	for _, s := range []struct {
+		dst  **bool
+		bit  uint16
+		name string
+	}{
+		{&c.system.Autobalance, tsAutobalanceBit, "autobalance"},
+		{&c.system.SupplyDiagnostic, tsSupplyDiagnosticBit, "supply diagnostic"},
+	} {
+		known := *s.dst != nil
+		if setFlag(s.dst, reg0&s.bit != 0) {
+			if known {
+				c.log("%s on the I-167: %v", s.name, **s.dst)
+			}
+			changed = true
+		}
 	}
 	if changed {
 		c.pub("system", c.system)

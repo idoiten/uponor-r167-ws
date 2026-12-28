@@ -1017,3 +1017,31 @@ func TestEcoWriteCarriesNoClockMark(t *testing.T) {
 		t.Fatalf("reply % X", got)
 	}
 }
+
+func TestSystemSettings(t *testing.T) {
+	var pubs []string
+	c := NewController(&fakeRadio{}, t.Logf, func(typ string, d any) {
+		if typ == "system" {
+			pubs = append(pubs, string(encode(typ, d)))
+		}
+	}, time.Hour)
+	at := time.Date(2026, 12, 28, 10, 20, 0, 0, time.UTC)
+	for i, tc := range []struct {
+		low          byte
+		auto, supply bool
+	}{{0x00, false, false}, {0x08, true, false}, {0x04, false, true}, {0x0C, true, true}} {
+		p := tsFrame(0x21, at)
+		p[16] = tc.low
+		c.Handle(p)
+		c.Handle(p) // unchanged: published once
+		if *c.system.Autobalance != tc.auto || *c.system.SupplyDiagnostic != tc.supply || *c.system.EcoMode {
+			t.Fatalf("%02X: autobalance %v, supply diagnostic %v", tc.low, *c.system.Autobalance, *c.system.SupplyDiagnostic)
+		}
+		if len(pubs) != i+1 {
+			t.Fatalf("%02X: %d system messages", tc.low, len(pubs))
+		}
+	}
+	if !strings.Contains(pubs[3], `"autobalance":true,"supply_diagnostic":true`) {
+		t.Fatalf("message = %s", pubs[3])
+	}
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.14.0] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Added
+- *Autobalance* and *Supply diagnostic* sensors on the Uponor R-167 device,
+  showing whether those settings are active on the I-167. They are read only;
+  nothing is sent to the heating system.
+
 ## [0.13.0] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

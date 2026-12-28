@@ -50,6 +50,12 @@
       },
       "technical_alarm": {
         "name": "Technical alarm"
+      },
+      "autobalance": {
+        "name": "Autobalance"
+      },
+      "supply_diagnostic": {
+        "name": "Supply diagnostic"
       }
     },
     "switch": {
