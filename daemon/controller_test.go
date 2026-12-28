@@ -1163,3 +1163,159 @@ func TestSystemSettingChangedMindAfterSend(t *testing.T) {
 		t.Fatalf("off not confirmed: %v", off1)
 	}
 }
+
+func TestRoomSettingWrites(t *testing.T) {
+	fr := &fakeRadio{records: loadRecords(t)}
+	c := NewController(fr, t.Logf, func(string, any) {}, time.Hour)
+	c.names[0x12] = "K-E-V"
+	rec := append([]byte{}, fr.records[0x4A]...)
+	rec[25], rec[26] = 0x00, 0x24 // ECO offset 2.0
+	c.Handle(rec)
+	c.nextSystem = time.Now().Add(time.Hour)
+	name := mustHex("14 FF 3C 1A 1F 80 1D 00 00 00 00 11 00 00 00 00 4B 6C E4 64 76 E5 72 64 00 03 14 03 02 00 00 41 28 12 CE 00")
+	query := mustHex("14 FF 3C 1A 1F 85 01 00 4A 00 08")
+	head := func(r35lo, comfort string, sp string) []byte {
+		return mustHex("14 FF 3C 1A 01 17 00 52 00 0B 00 4A 00 08 10 88 " + r35lo + " " + comfort + " 64 02 4E 03 02 02 A8 03 14 " + sp + " 00 00")
+	}
+	reply := func(r35lo, comfort string, sp string) []byte {
+		return mustHex("14 FF 3C 1A 1F 85 01 00 4A 00 08 88 " + r35lo + " " + comfort + " 64 02 4E 03 02 02 A8 03 14 " + sp + " 00 24 00 00 00 00")
+	}
+	last := func() []byte { return fr.sent[len(fr.sent)-1] }
+	c.Handle(head("00", "00", "03 02")) // 25.0
+	r := c.rooms[0x4A]
+	if r.ComfortSetting == nil || *r.ComfortSetting != 0 || *r.Bypass {
+		t.Fatalf("comfort %v bypass %v", r.ComfortSetting, *r.Bypass)
+	}
+
+	var res []error
+	done := func(e error) { res = append(res, e) }
+	for _, v := range []int{-1, 1, 4, 13, 300} {
+		c.SetRoomSetting("4a", roomComfort, v, done)
+	}
+	c.SetRoomSetting("4a", roomBypass, 2, done)
+	c.SetRoomSetting("99", roomBypass, 1, done)
+	if len(res) != 7 || len(c.roomWrites) != 0 {
+		t.Fatalf("invalid values: %v", res)
+	}
+	for _, e := range res {
+		if e == nil {
+			t.Fatal("invalid value accepted")
+		}
+	}
+	res = nil
+
+	// Only the bypass bit changes; setpoint and ECO offset are sent back.
+	c.SetRoomSetting("4a", roomBypass, 1, done)
+	c.Handle(name)
+	if last()[11] != 0x92 || last()[12] != 0 {
+		t.Fatalf("ack % X", last())
+	}
+	c.Handle(query)
+	if want := reply("01", "00", "03 02"); !bytes.Equal(last(), want) {
+		t.Fatalf("bypass\n got % X\nwant % X", last(), want)
+	}
+	c.Handle(name)
+	if last()[11] != 0 {
+		t.Fatal("flagged again")
+	}
+
+	// A setpoint sent before the confirmation must not undo the bypass.
+	var sp error = errors.New("not called")
+	c.SetSetpoint("4a", 24.5, func(e error) { sp = e })
+	c.Handle(query)
+	if want := reply("01", "00", "02 F9"); !bytes.Equal(last(), want) {
+		t.Fatalf("with setpoint\n got % X\nwant % X", last(), want)
+	}
+	if len(res) != 0 {
+		t.Fatal("confirmed too early")
+	}
+	c.Handle(head("01", "00", "02 F9"))
+	if len(res) != 1 || res[0] != nil || sp != nil || !*r.Bypass || len(c.roomWrites) != 0 {
+		t.Fatalf("not confirmed: %v %v", res, sp)
+	}
+	res = nil
+
+	// Comfort setting: keeps bypass and the new setpoint.
+	c.SetRoomSetting("4a", roomComfort, 8, done)
+	c.Handle(query)
+	if want := reply("01", "08", "02 F9"); !bytes.Equal(last(), want) {
+		t.Fatalf("comfort\n got % X\nwant % X", last(), want)
+	}
+	c.Handle(head("01", "08", "02 F9"))
+	if len(res) != 1 || res[0] != nil || *r.ComfortSetting != 8 {
+		t.Fatalf("comfort: %v %d", res, *r.ComfortSetting)
+	}
+	res = nil
+
+	// Nothing pending: no answer. Silence: times out.
+	n := len(fr.sent)
+	c.Handle(query)
+	if len(fr.sent) != n {
+		t.Fatal("answered without a pending change")
+	}
+	c.SetRoomSetting("4a", roomComfort, 0, done)
+	c.roomWrites[roomSettingKey{0x4A, roomComfort}].created = time.Now().Add(-3 * time.Minute)
+	c.roomSettingsTick(time.Now())
+	if len(res) != 1 || res[0] == nil || len(c.roomWrites) != 0 {
+		t.Fatalf("timeout: %v", res)
+	}
+}
+
+func TestBypassLimit(t *testing.T) {
+	c := NewController(&fakeRadio{}, t.Logf, func(string, any) {}, time.Hour)
+	add := func(ch, addr byte, name string, bypass byte) {
+		c.names[ch], c.chanAddr[ch] = name, addr
+		sp, off := uint16(0x0302), uint16(0)
+		b := make([]byte, 12)
+		b[1] = bypass
+		c.rooms[addr] = &Room{ID: fmt.Sprintf("%02x", addr), Channel: int(ch), Name: name, addr: addr, block: b, setpointRaw: &sp, ecoOffset: &off}
+	}
+	add(0x11, 0x35, "Kats badrum", 1)
+	add(0x12, 0x4A, "Pelles badrum", 1)
+	add(0x13, 0x5F, "Lounge", 0)
+	add(0x14, 0x74, "Kontor", 0)
+	add(0x21, 0x85, "Annex", 0) // on another controller
+	try := func(id string, v int) (err error, called bool) {
+		c.SetRoomSetting(id, roomBypass, v, func(e error) { err, called = e, true })
+		return
+	}
+	err, _ := try("5f", 1)
+	if err == nil || !strings.Contains(err.Error(), "Kats badrum and Pelles badrum") {
+		t.Fatalf("third room: %v", err)
+	}
+	if err, called := try("85", 1); called {
+		t.Fatalf("other controller refused: %v", err)
+	}
+	// Turning one off counts only once it is confirmed.
+	if err, called := try("35", 0); called {
+		t.Fatalf("off refused: %v", err)
+	}
+	if err, _ := try("5f", 1); err == nil {
+		t.Fatal("third room accepted while the first is still on")
+	}
+	c.roomWrites[roomSettingKey{0x35, roomBypass}].sentAt = time.Now()
+	c.setBlock(c.rooms[0x35], make([]byte, 12))
+	if err, called := try("5f", 1); called {
+		t.Fatalf("refused with one room on: %v", err)
+	}
+	// A queued one counts too.
+	if err, _ := try("74", 1); err == nil || !strings.Contains(err.Error(), "Lounge") {
+		t.Fatalf("queued room not counted: %v", err)
+	}
+	// The last one may be turned off.
+	if err, called := try("4a", 0); called {
+		t.Fatalf("last one refused: %v", err)
+	}
+	// A room not heard yet might have bypass; a name without a thermostat does not count.
+	d := NewController(&fakeRadio{}, t.Logf, func(string, any) {}, time.Hour)
+	c = d
+	add(0x11, 0x35, "A", 0)
+	c.names[0x12] = "B"
+	if err, _ := try("35", 1); err == nil {
+		t.Fatal("accepted before all rooms were heard")
+	}
+	c.recordTries[0x12] = maxFirstTries
+	if err, called := try("35", 1); called {
+		t.Fatalf("a name without a thermostat blocks: %v", err)
+	}
+}

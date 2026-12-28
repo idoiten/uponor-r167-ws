@@ -1,4 +1,4 @@
-"""ECO mode (Home/Away on the I-167) and other settings for the whole system."""
+"""ECO mode and other settings for the whole system, and bypass per room."""
 
 from __future__ import annotations
 
@@ -11,17 +11,24 @@ from homeassistant.helpers.device_registry import DeviceInfo
 
 from .client import UponorWsError
 from .const import DOMAIN
-from .entity import UponorWsEntity
+from .entity import UponorWsEntity, UponorWsRoomEntity, setup_room_platform
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
-    client = hass.data[DOMAIN][entry.entry_id]["client"]
+    data = hass.data[DOMAIN][entry.entry_id]
+    client = data["client"]
     async_add_entities(
         [
             UponorWsEcoModeSwitch(entry, client),
             UponorWsSettingSwitch(entry, client, "autobalance", "mdi:scale-balance"),
             UponorWsSettingSwitch(entry, client, "supply_diagnostic", "mdi:thermometer-water"),
         ]
+    )
+    setup_room_platform(
+        hass,
+        entry,
+        async_add_entities,
+        lambda room_id: [UponorWsBypassSwitch(entry, client, room_id, data["gateway_device_id"])],
     )
 
 
@@ -99,3 +106,34 @@ class UponorWsSettingSwitch(UponorWsEntity, SwitchEntity):
             await self._client.set_system_setting(self._key, on)
         except UponorWsError as err:
             raise HomeAssistantError(f"Could not change the setting: {err}") from err
+
+
+class UponorWsBypassSwitch(UponorWsRoomEntity, SwitchEntity):
+    """Bypass for a room: its loops stay open so the heat source has flow.
+
+    uhomed refuses a third room, as the I-167 does.
+    """
+
+    _attr_translation_key = "bypass"
+    _attr_entity_category = EntityCategory.CONFIG
+    _unavailable_on_radio_alarm = False  # a setting, not a measurement
+
+    def __init__(self, entry, client, room_id, gateway_device_id) -> None:
+        super().__init__(entry, client, room_id, gateway_device_id)
+        self._attr_unique_id = f"{DOMAIN}_{room_id}_bypass"
+
+    @property
+    def is_on(self) -> bool | None:
+        return (self.room or {}).get("bypass")
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._set(False)
+
+    async def _set(self, on: bool) -> None:
+        try:
+            await self._client.set_bypass(self._room_id, on)
+        except UponorWsError as err:
+            raise HomeAssistantError(f"Could not change bypass: {err}") from err

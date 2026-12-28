@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.15.0"
+const version = "0.16.0"
 
 //go:embed index.html favicon.png
 var webFiles embed.FS
@@ -202,6 +202,24 @@ func main() {
 					return
 				}
 				ctrl.SetSetpoint(cmd.Room, v, reply)
+			case "set_bypass":
+				var on bool
+				if cmd.Room == "" || json.Unmarshal(cmd.Value, &on) != nil {
+					reply(fmt.Errorf("set_bypass needs room and a boolean value"))
+					return
+				}
+				want := 0
+				if on {
+					want = 1
+				}
+				ctrl.SetRoomSetting(cmd.Room, roomBypass, want, reply)
+			case "set_comfort_setting":
+				var v int
+				if cmd.Room == "" || json.Unmarshal(cmd.Value, &v) != nil {
+					reply(fmt.Errorf("set_comfort_setting needs room and a whole number"))
+					return
+				}
+				ctrl.SetRoomSetting(cmd.Room, roomComfort, v, reply)
 			case "set_eco_mode":
 				var on bool
 				if json.Unmarshal(cmd.Value, &on) != nil {

@@ -106,6 +106,7 @@ func (c *Controller) expireWrites(now time.Time) {
 // 0x80|channel when a write is waiting to be picked up, otherwise 0.
 func (c *Controller) writeFlag(now time.Time) byte {
 	c.expireWrites(now)
+	c.roomSettingsTick(now)
 	var next *pendingWrite
 	for _, w := range c.writes {
 		if !w.sentAt.IsZero() && now.Sub(w.sentAt) < writeResendAfter {
@@ -116,6 +117,18 @@ func (c *Controller) writeFlag(now time.Time) byte {
 		}
 	}
 	if next == nil {
+		var first *pendingRoomSetting
+		for _, w := range c.roomWrites {
+			if !w.sentAt.IsZero() && now.Sub(w.sentAt) < writeResendAfter {
+				continue
+			}
+			if first == nil || w.created.Before(first.created) {
+				first = w
+			}
+		}
+		if first != nil {
+			return 0x80 | first.ch
+		}
 		return c.ecoFlag(now) | c.settingsFlag(now) | c.clockFlag(now)
 	}
 	return 0x80 | next.ch
@@ -126,19 +139,35 @@ func (c *Controller) onWriteQuery(p []byte, now time.Time) {
 	addr := p[8]
 	w := c.writes[addr]
 	r := c.rooms[addr]
-	if w == nil || r == nil || len(r.block) != 12 || r.ecoOffset == nil {
+	if r == nil || len(r.block) != 12 || r.ecoOffset == nil {
+		c.log("write query for 0x%02X without a pending change, ignored: % X", addr, p)
+		return
+	}
+	block := append([]byte{}, r.block...)
+	settings := c.putRoomSettings(addr, block)
+	if w == nil && (settings == 0 || r.setpointRaw == nil) {
 		c.log("write query for 0x%02X without a pending change, ignored: % X", addr, p)
 		return
 	}
 	frame := []byte{0x14, 0xFF, 0x3C, 0x1A, 0x1F, 0x85, 0x01, 0x00, addr, 0x00, 0x08}
-	frame = append(frame, r.block...)
+	frame = append(frame, block...)
 	// setpoint (3B), then the ECO offset (3C) as the room has it – sending
 	// zero here resets the offset – then four bytes left at zero as the
 	// original firmware did
 	off := *r.ecoOffset
-	frame = append(frame, byte(w.raw>>8), byte(w.raw), byte(off>>8), byte(off), 0, 0, 0, 0)
+	var raw uint16
+	if w != nil {
+		raw = w.raw
+	} else {
+		raw = *r.setpointRaw // unchanged
+	}
+	frame = append(frame, byte(raw>>8), byte(raw), byte(off>>8), byte(off), 0, 0, 0, 0)
 	if err := c.radio.Send(frame); err != nil {
-		c.log("TX setpoint failed: %v", err)
+		c.log("TX room settings failed: %v", err)
+		return
+	}
+	c.roomSettingsSent(addr, now)
+	if w == nil {
 		return
 	}
 	w.sentAt = now

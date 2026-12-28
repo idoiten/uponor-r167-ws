@@ -1,4 +1,4 @@
-"""Binary sensors: radio connectivity, per-room bypass and alarms."""
+"""Binary sensors: radio connectivity and per-room alarms."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         entry,
         async_add_entities,
         lambda room_id: [
-            UponorWsBypassSensor(entry, client, room_id, data["gateway_device_id"]),
             UponorWsRadioAlarmSensor(entry, client, room_id, data["gateway_device_id"]),
             UponorWsAlarmSensor(entry, client, room_id, data["gateway_device_id"], "battery_alarm"),
             UponorWsAlarmSensor(entry, client, room_id, data["gateway_device_id"], "technical_alarm"),
@@ -61,21 +60,6 @@ class UponorWsRadioSensor(UponorWsEntity, BinarySensorEntity):
             "records": s.get("records"),
             "rejected_data_frames": s.get("rejected_data_frames"),
         }
-
-
-class UponorWsBypassSensor(UponorWsRoomEntity, BinarySensorEntity):
-    """On when bypass is enabled for the room (set on the I-167)."""
-
-    _attr_translation_key = "bypass"
-    _unavailable_on_radio_alarm = False  # a setting, not a measurement
-
-    def __init__(self, entry, client, room_id, gateway_device_id) -> None:
-        super().__init__(entry, client, room_id, gateway_device_id)
-        self._attr_unique_id = f"{DOMAIN}_{room_id}_bypass"
-
-    @property
-    def is_on(self) -> bool | None:
-        return (self.room or {}).get("bypass")
 
 
 class UponorWsRadioAlarmSensor(UponorWsRoomEntity, BinarySensorEntity):

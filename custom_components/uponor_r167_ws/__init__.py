@@ -17,7 +17,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .client import UponorWsClient, UponorWsError
 from .const import DOMAIN, SIGNAL_NEW_ROOM, SIGNAL_UPDATE
 
-PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON]
+PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON, Platform.SELECT]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -52,9 +52,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # information is the climate entity's action, so it was removed.
     ent_reg = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        # 0.14 had read-only sensors for these; they are switches since 0.15.0.
+        # Read-only sensors that became switches: autobalance and supply
+        # diagnostic in 0.15.0, bypass in 0.16.0.
         if ent.domain == "binary_sensor" and (
-            ent.unique_id.endswith("_heating")
+            ent.unique_id.endswith(("_heating", "_bypass"))
             or ent.unique_id in (f"{DOMAIN}_autobalance", f"{DOMAIN}_supply_diagnostic")
         ):
             ent_reg.async_remove(ent.entity_id)

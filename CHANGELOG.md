@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.16.0] - 2026-12-28
+
+Update both uhomed and the Home Assistant integration.
+
+### Added
+- *Comfort setting* per room: off or 5-12 %. It keeps some heat in the floor
+  while the room itself needs none.
+
+### Changed
+- *Bypass* per room is now a switch instead of a read-only sensor. The old
+  sensors are removed; update automations and dashboards that use them. As on
+  the I-167, at most two rooms per controller can have bypass; a third gives an
+  error that names the two.
+
 ## [0.15.0] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

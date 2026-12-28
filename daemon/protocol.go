@@ -99,6 +99,9 @@ type Room struct {
 	// always the comfort setpoint; the I-167 shows Setpoint − EcoOffset
 	// while the room runs ECO.
 	EcoOffset *float64 `json:"eco_offset"`
+	// ComfortSetting ("Komfortinställning") keeps some heat in the floor
+	// while the room itself needs none: 5-12 %, 0 when inactive.
+	ComfortSetting *int `json:"comfort_setting"`
 	// Raw controller registers, hex: 3D status (heating demand, limits,
 	// ECO), 3E alarms (technical, tamper, RF, battery, RH sensor),
 	// 3F thermostat type / regulation mode, plus 35, the room settings
@@ -114,6 +117,8 @@ type Room struct {
 	// It follows the setpoint in a write, so it must be known first or the
 	// write would reset the room's ECO offset.
 	ecoOffset *uint16
+	// setpoint as last reported (0.1 °F), sent back with other changes
+	setpointRaw *uint16
 	// setpoint we just wrote ourselves, so its echo is not logged as external
 	ownSetpoint *float64
 	published   time.Time
@@ -186,6 +191,8 @@ type Controller struct {
 	tsRegs []byte
 	// pending ECO mode (Home/Away) change
 	ecoWrite *pendingEco
+	// pending changes of room settings
+	roomWrites map[roomSettingKey]*pendingRoomSetting
 	// pending changes of settings in the I-167's first register, by bit
 	settingWrites map[uint16]*pendingSetting
 	// pending change of the I-167's clock
@@ -212,6 +219,7 @@ func NewController(radio Transport, logf func(string, ...any), pub func(string, 
 		rooms:           map[byte]*Room{},
 		writes:          map[byte]*pendingWrite{},
 		settingWrites:   map[uint16]*pendingSetting{},
+		roomWrites:      map[roomSettingKey]*pendingRoomSetting{},
 		lateWrites:      map[byte]lateWrite{},
 	}
 }
@@ -254,14 +262,17 @@ func (c *Controller) Handle(p []byte) {
 		c.hdrAddr, c.hdrAt = p[11], now
 		bypassChanged := false
 		if r := c.rooms[p[11]]; r != nil {
-			r.block = append([]byte{}, p[15:27]...)
-			bypassChanged = setFlag(&r.Bypass, p[16]&0x01 != 0)
+			bypassChanged = c.setBlock(r, p[15:27])
+			if setFlag(&r.Bypass, p[16]&0x01 != 0) {
+				bypassChanged = true
+			}
 			if c.setSettings(r) {
 				bypassChanged = true
 			}
 		}
 		c.confirmWrite(p[11], u16(p, 27))
 		c.updateRoom(p[11], nil, ptr(tempC(p, 27)), ptr(tempC(p, 19)), ptr(tempC(p, 21)), bypassChanged, now)
+		setSetpointRaw(c.rooms[p[11]], p, 27)
 	case p[4] == 0x01 && p[5] == 0x17 && len(p) == 29 && p[6] == 0x16:
 		c.onData(p, now)
 	case p[4] == 0xFF && p[5] == 0x17 && len(p) == 43 && p[6] == 0x00:
@@ -434,9 +445,9 @@ func (c *Controller) onRecord(p []byte, now time.Time) {
 		c.log("new room 0x%02X on channel 0x%02X (%s)", addr, ch, c.names[ch])
 	}
 	bm := u16(p, len(p)-2)
-	r.block = append([]byte{}, p[11:23]...)
+	blockChanged := c.setBlock(r, p[11:23])
 	c.confirmWrite(addr, u16(p, 23))
-	changed := setHeating(r, p[28]&0x40 != 0)
+	changed := setHeating(r, p[28]&0x40 != 0) || blockChanged
 	if c.setSettings(r) {
 		changed = true
 	}
@@ -463,6 +474,7 @@ func (c *Controller) onRecord(p []byte, now time.Time) {
 	if c.applyValues(r, ptr(tempC(p, 33)), ptr(tempC(p, 23)), ptr(tempC(p, 15)), ptr(tempC(p, 17)), now) {
 		changed = true
 	}
+	setSetpointRaw(r, p, 23)
 	if r.Name != "" {
 		c.publishRoom(r, changed, now)
 	}
@@ -643,6 +655,7 @@ func (c *Controller) Watch() {
 		c.ecoTick(now)
 		c.clockTick(now)
 		c.settingsTick(now)
+		c.roomSettingsTick(now)
 		if c.frames != lastFrames {
 			c.pub("stats", c.statusLocked(now))
 			lastFrames = c.frames

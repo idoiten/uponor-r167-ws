@@ -39,9 +39,6 @@
       "radio": {
         "name": "Radio"
       },
-      "bypass": {
-        "name": "Bypass"
-      },
       "radio_alarm": {
         "name": "Radio alarm"
       },
@@ -61,11 +58,30 @@
       },
       "supply_diagnostic": {
         "name": "Supply diagnostic"
+      },
+      "bypass": {
+        "name": "Bypass"
       }
     },
     "button": {
       "sync_clock": {
         "name": "Sync clock"
+      }
+    },
+    "select": {
+      "comfort_setting": {
+        "name": "Comfort setting",
+        "state": {
+          "off": "Off",
+          "5": "5 %",
+          "6": "6 %",
+          "7": "7 %",
+          "8": "8 %",
+          "9": "9 %",
+          "10": "10 %",
+          "11": "11 %",
+          "12": "12 %"
+        }
       }
     }
   }

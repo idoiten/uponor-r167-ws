@@ -206,6 +206,18 @@ class UponorWsClient:
         """Change a room's setpoint and wait until the controller confirms it."""
         await self._command({"type": "set_setpoint", "room": room_id, "value": value}, timeout)
 
+    async def set_bypass(self, room_id: str, on: bool, timeout: float = COMMAND_TIMEOUT) -> None:
+        """Change a room's bypass and wait until it is confirmed."""
+        await self._command({"type": "set_bypass", "room": room_id, "value": on}, timeout)
+
+    async def set_comfort_setting(
+        self, room_id: str, percent: int, timeout: float = COMMAND_TIMEOUT
+    ) -> None:
+        """Change a room's comfort setting (0 = off) and wait until it is confirmed."""
+        await self._command(
+            {"type": "set_comfort_setting", "room": room_id, "value": percent}, timeout
+        )
+
     async def set_eco_mode(self, on: bool, timeout: float = COMMAND_TIMEOUT) -> None:
         """Switch ECO mode (Away on the I-167) and wait until it is confirmed."""
         await self._command({"type": "set_eco_mode", "value": on}, timeout)
