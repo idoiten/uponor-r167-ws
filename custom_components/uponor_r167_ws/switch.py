@@ -109,7 +109,9 @@ class UponorWsSettingSwitch(UponorWsEntity, SwitchEntity):
 
 
 class UponorWsBypassSwitch(UponorWsRoomEntity, SwitchEntity):
-    """Bypass for a room: its loops stay open so the heat source has flow.
+    """Bypass for a room: its loops open when no other room's are open.
+
+    That way the heat source always has flow.
 
     uhomed refuses a third room, as the I-167 does.
     """

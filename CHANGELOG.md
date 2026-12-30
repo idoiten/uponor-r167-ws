@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.18.0] - 2026-12-30
+
+Update both uhomed and the Home Assistant integration.
+
+### Added
+- *Supply temperature high* and *Supply temperature low* sensors on the Uponor
+  R-167 device: the results of the supply diagnostic, shown on the I-167 as
+  "Supply temp. high" and "Supply temp. low". They are unknown while the
+  supply diagnostic is off. The controller needs about 24 hours to raise
+  either one, and it judges from the rooms' heat demand, not from a measured
+  water temperature.
+- Web page: shows either of them while it is active.
+
+### Changed
+- Corrected the description of bypass: a room with bypass opens only when no
+  other room is open. How it works has not changed.
+
 ## [0.17.0] - 2026-12-28
 
 Update both uhomed and the Home Assistant integration.

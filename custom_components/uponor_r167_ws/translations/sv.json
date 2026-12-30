@@ -39,6 +39,12 @@
       "radio": {
         "name": "Radio"
       },
+      "supply_temp_high": {
+        "name": "Framledning för varm"
+      },
+      "supply_temp_low": {
+        "name": "Framledning för kall"
+      },
       "radio_alarm": {
         "name": "Radiolarm"
       },

@@ -17,11 +17,11 @@ import (
 //   1F  80  len 36  I-167 -> R-167 "name frame": channel at [11], name from [16]
 //   1F  86  len 49  I-167 -> R-167 record: [6]=01, address at [8]
 //                   room: min [15], max [17], setpoint [23], temp [33], bitmask last 2
-//                   system (address 0x22): average indoor [29], outdoor [33]
+//                   system (address 0x22): status [25], average indoor [29], outdoor [33]
 //   01  17  len 31  controller room header: room code [7], address [11],
 //                   min [19], max [21], setpoint [27]
 //   01  17  len 29  controller room data: temp [13], bitmask last 2 (no address!)
-//   01  17  len 37  controller system data: average indoor [17], outdoor [21]
+//   01  17  len 37  controller system data: status [13], average indoor [17], outdoor [21]
 //
 //   1F  85  len 11  I-167 -> R-167: "send your change for address [8]" (see writes.go)
 //
@@ -139,6 +139,10 @@ type System struct {
 	// the I-167 (its main settings menu), in the same register as EcoMode.
 	Autobalance      *bool `json:"autobalance"`
 	SupplyDiagnostic *bool `json:"supply_diagnostic"`
+	// SupplyTempHigh and SupplyTempLow are the results of the supply
+	// diagnostic; nil while the controller does not check (see supply.go).
+	SupplyTempHigh *bool `json:"supply_temp_high"`
+	SupplyTempLow  *bool `json:"supply_temp_low"`
 	// ClockSettable: the I-167 runs the modified firmware (see clock.go).
 	ClockSettable bool `json:"clock_settable"`
 }
@@ -193,6 +197,8 @@ type Controller struct {
 	writes map[byte]*pendingWrite
 	// last FF 17 payload bytes [15:43], echoed back when ECO mode changes
 	tsRegs []byte
+	// the X-165's status register (see supply.go), nil until heard
+	ctrlStatus *uint16
 	// pending ECO mode (Home/Away) change
 	ecoWrite *pendingEco
 	// pending changes of room settings
@@ -286,6 +292,7 @@ func (c *Controller) Handle(p []byte) {
 		c.onTouchScreen(p, now)
 	case p[4] == 0x01 && p[5] == 0x17 && len(p) == 37 && p[6] == 0x1E:
 		c.watch("system frame", p[6:], now)
+		c.onControllerStatus(u16(p, 13))
 		c.updateSystem(ptr(tempC(p, 17)), ptr(tempC(p, 21)))
 	default:
 		c.watch(fmt.Sprintf("unknown frame %02X %02X len %d [6]=%02X", p[4], p[5], len(p), p[6]), p, now)
@@ -415,6 +422,7 @@ func (c *Controller) onRecord(p []byte, now time.Time) {
 		if c.pendingCh == 0x10 {
 			c.pendingCh = 0
 		}
+		c.onControllerStatus(u16(p, 25))
 		c.updateSystem(ptr(tempC(p, 29)), ptr(tempC(p, 33)))
 		return
 	}
@@ -608,6 +616,9 @@ func (c *Controller) onTouchScreen(p []byte, now time.Time) {
 			}
 			changed = true
 		}
+	}
+	if c.updateSupply() {
+		changed = true
 	}
 	if changed {
 		c.pub("system", c.system)

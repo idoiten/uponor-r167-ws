@@ -1,4 +1,4 @@
-"""Binary sensors: radio connectivity, and per-room remote control and alarms."""
+"""Binary sensors: radio connectivity, supply temperature, and per-room remote control and alarms."""
 
 from __future__ import annotations
 
@@ -15,7 +15,13 @@ from .entity import UponorWsEntity, UponorWsRoomEntity, setup_room_platform
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
     data = hass.data[DOMAIN][entry.entry_id]
     client = data["client"]
-    async_add_entities([UponorWsRadioSensor(entry, client)])
+    async_add_entities(
+        [
+            UponorWsRadioSensor(entry, client),
+            UponorWsSupplySensor(entry, client, "supply_temp_high"),
+            UponorWsSupplySensor(entry, client, "supply_temp_low"),
+        ]
+    )
     setup_room_platform(
         hass,
         entry,
@@ -61,6 +67,30 @@ class UponorWsRadioSensor(UponorWsEntity, BinarySensorEntity):
             "records": s.get("records"),
             "rejected_data_frames": s.get("rejected_data_frames"),
         }
+
+
+class UponorWsSupplySensor(UponorWsEntity, BinarySensorEntity):
+    """Result of the supply diagnostic; unknown while the check is off."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry: ConfigEntry, client, key: str) -> None:
+        super().__init__(entry, client)
+        self._key = key
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{DOMAIN}_{key}"
+        host, port = entry.data["host"], entry.data["port"]
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f"{host}:{port}")})
+
+    @property
+    def available(self) -> bool:
+        # not sent by uhomed before 0.18.0
+        return super().available and not self._client.radio_silent and self._key in self._client.system
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._client.system.get(self._key)
 
 
 class UponorWsRemoteControlSensor(UponorWsRoomEntity, BinarySensorEntity):

@@ -39,6 +39,12 @@
       "radio": {
         "name": "Radio"
       },
+      "supply_temp_high": {
+        "name": "Supply temperature high"
+      },
+      "supply_temp_low": {
+        "name": "Supply temperature low"
+      },
       "radio_alarm": {
         "name": "Radio alarm"
       },

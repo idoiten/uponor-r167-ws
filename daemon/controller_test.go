@@ -1346,3 +1346,58 @@ func TestRemoteControl(t *testing.T) {
 		t.Fatal("setpoint refused with remote control on")
 	}
 }
+
+func TestSupplyDiagnosticResult(t *testing.T) {
+	var last string
+	n := 0
+	c := NewController(&fakeRadio{}, t.Logf, func(typ string, d any) {
+		if typ == "system" {
+			last = string(encode(typ, d))
+			n++
+		}
+	}, time.Hour)
+	at := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	ts := func(low byte) {
+		p := tsFrame(0x21, at)
+		p[16] = low
+		c.Handle(p)
+	}
+	// a real system record; its status register is 0061
+	rec := func(status string) {
+		c.Handle(mustHex("14ff3c1a1f86010022001300310000ffff00050000012323fb" + status + "000002c7000001e60000000000000000000101000000"))
+	}
+	// the X-165's own frame: registers 26-34 (hex) from byte 7
+	frame := func(status string) {
+		c.Handle(mustHex("14ff3c1a01171e" + "0000012323fb" + status + "000002c7000001e6" + "0000000000000000000000000000"))
+	}
+	want := func(step, high, low string) {
+		t.Helper()
+		if !strings.Contains(last, `"supply_temp_high":`+high+`,"supply_temp_low":`+low) {
+			t.Fatalf("%s: %s", step, last)
+		}
+	}
+	rec("0065")
+	want("setting not heard yet", "null", "null")
+	ts(0x00)
+	want("check off", "null", "null")
+	ts(0x04)
+	want("check on", "false", "true")
+	k := n
+	ts(0x04)
+	rec("0065")
+	if n != k {
+		t.Fatal("published without a change")
+	}
+	frame("4061")
+	want("other bits", "false", "false")
+	if *c.system.AverageTemperature != 21.7 {
+		t.Fatalf("frame misaligned: average %v", *c.system.AverageTemperature)
+	}
+	frame("0063")
+	want("high", "true", "false")
+	frame("1063")
+	want("cooling", "null", "null")
+	frame("0063")
+	ts(0x00)
+	want("switched off", "null", "null")
+}
